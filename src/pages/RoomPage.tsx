@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Phone, MessageCircle } from 'lucide-react';
-import { roomsApi, type Room } from '@/lib/supabase';
+import { MapPin, Phone, MessageCircle, Building2 } from 'lucide-react';
+import { roomsApi, propertiesApi, type Room, type Property } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 const RoomPage = () => {
   const { roomId = '' } = useParams();
   const [room, setRoom] = useState<Room | null>(null);
+  const [property, setProperty] = useState<Property | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   // Guests can browse the listing, but must sign in to contact the landlord
@@ -26,6 +27,13 @@ const RoomPage = () => {
         setMissing(true);
       } else {
         setRoom(data as Room);
+        if ((data as Room).property_id) {
+          propertiesApi.getPropertyById((data as Room).property_id as string).then(({ data: prop }) => {
+            if (!cancelled) setProperty(prop && prop.verification ? prop : null);
+          });
+        } else {
+          setProperty(null);
+        }
       }
       setLoading(false);
     });
@@ -131,6 +139,11 @@ const RoomPage = () => {
               className="w-full aspect-[4/3] object-cover rounded-xl bg-gray-100 mb-4"
             />
             <p className="text-sm text-gray-500 mb-1">ID {room.room_id}</p>
+            {room.listing_source === 'hustler' && (
+              <span className="mb-2 inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-700">
+                Sourced listing · arranged by HomeRentin
+              </span>
+            )}
             <h1 className="text-2xl font-bold text-gray-900">{room.title}</h1>
             <p className="text-kisu-green text-xl font-bold mt-2">KES {room.price.toLocaleString()}</p>
             <p className="flex items-center text-gray-700 mt-2">
@@ -145,6 +158,24 @@ const RoomPage = () => {
             )}
             {room.additional_info && (
               <p className="text-gray-700 mt-4 leading-relaxed">{room.additional_info}</p>
+            )}
+            {property && (
+              <Link
+                to={`/property/${encodeURIComponent(property.public_slug)}`}
+                className="mt-4 flex items-center gap-3 rounded-xl border border-kisu-green/20 bg-white p-3 shadow-sm hover:bg-green-50/50"
+              >
+                <span className="rounded-lg bg-green-50 p-2 text-kisu-green">
+                  <Building2 className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-gray-900">
+                    More rooms at {property.name}
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    Shared facilities, house rules and other vacant rooms.
+                  </span>
+                </span>
+              </Link>
             )}
             <div className="flex gap-2 mt-6">
               <button

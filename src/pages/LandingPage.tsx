@@ -26,7 +26,7 @@ const LandingPage = ({ slug: slugProp }: { slug?: string }) => {
   useEffect(() => {
     if (!def) return;
     let cancelled = false;
-    roomsApi.getRooms({ verification: true }).then(({ data }) => {
+    roomsApi.getRooms({ verification: true, status: 'vacant' }).then(({ data }) => {
       if (cancelled) return;
       setRooms(filterRoomsForLanding(def, (data as Room[]) || []));
     });

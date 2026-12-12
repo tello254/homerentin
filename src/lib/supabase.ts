@@ -11,9 +11,35 @@ console.log('Supabase Anon Key:', supabaseAnonKey ? '***' + supabaseAnonKey.slic
 export const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 // Database types
+export interface PropertyImage {
+  url: string
+  caption?: string
+}
+
+export interface Property {
+  id: string
+  public_slug: string
+  user_phone: string
+  name: string
+  description: string
+  location: string
+  distance_from_campus: string
+  time_from_campus: string
+  rules: string
+  rules_pending?: string | null
+  shared_images: PropertyImage[]
+  shared_images_pending?: PropertyImage[] | null
+  verification: boolean
+  pending_review: boolean
+  created_at: string
+  updated_at: string
+}
+
 export interface Room {
   id: string
   room_id: string // Auto-generated sequential room identifier (e.g., "00200", "00201")
+  property_id?: string | null
+  listing_source?: 'landlord' | 'hustler' | 'independent'
   title: string
   price: number
   deposit?: number
@@ -73,6 +99,8 @@ export const roomsApi = {
     status?: string
     verification?: boolean
     user_phone?: string
+    property_id?: string
+    listing_source?: string
   }) {
     let query = supabase
       .from('rooms')
@@ -115,6 +143,14 @@ export const roomsApi = {
       query = query.eq('user_phone', filters.user_phone);
     }
 
+    if (filters?.property_id) {
+      query = query.eq('property_id', filters.property_id)
+    }
+
+    if (filters?.listing_source) {
+      query = query.eq('listing_source', filters.listing_source)
+    }
+
     const { data, error } = await query
     return { data, error }
   },
@@ -136,6 +172,9 @@ export const roomsApi = {
       .select('*')
       .eq('room_id', roomId)
       .eq('verification', true)
+      // Occupied and maintenance rooms are hidden from the public site
+      // until the landlord marks them vacant again in Manager.
+      .eq('status', 'vacant')
       .limit(1)
       .maybeSingle()
     return { data, error }
@@ -179,6 +218,140 @@ export const roomsApi = {
       .eq('id', id)
     return { error }
   }
+}
+
+// Rental property (compound) functions
+const slugify = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'property'
+
+export const propertiesApi = {
+  async getProperties(filters?: { user_phone?: string; verification?: boolean }) {
+    let query = supabase
+      .from('properties')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (filters?.user_phone) {
+      query = query.eq('user_phone', filters.user_phone)
+    }
+    if (filters?.verification !== undefined) {
+      query = query.eq('verification', filters.verification)
+    }
+
+    const { data, error } = await query
+    return { data: data as Property[] | null, error }
+  },
+
+  async getPropertyBySlug(slug: string) {
+    const { data, error } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('public_slug', slug)
+      .eq('verification', true)
+      .maybeSingle()
+    return { data: data as Property | null, error }
+  },
+
+  async getPropertyById(id: string) {
+    const { data, error } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle()
+    return { data: data as Property | null, error }
+  },
+
+  async createProperty(property: {
+    user_phone: string
+    name: string
+    description?: string
+    location?: string
+    distance_from_campus?: string
+    time_from_campus?: string
+    rules?: string
+    shared_images?: PropertyImage[]
+  }) {
+    const base = slugify(property.name)
+    let slug = base
+
+    for (let i = 2; i <= 100; i++) {
+      const { data, error: existingError } = await supabase
+        .from('properties')
+        .select('id')
+        .eq('public_slug', slug)
+        .maybeSingle()
+      if (existingError) return { data: null, error: existingError }
+      if (!data) break
+      slug = `${base}-${i}`
+    }
+
+    const { data, error } = await supabase
+      .from('properties')
+      .insert([{
+        public_slug: slug,
+        user_phone: property.user_phone,
+        name: property.name,
+        description: property.description || '',
+        location: property.location || '',
+        distance_from_campus: property.distance_from_campus || '',
+        time_from_campus: property.time_from_campus || '',
+        rules: property.rules || '',
+        shared_images: property.shared_images || [],
+        verification: false,
+        pending_review: false,
+      }])
+      .select()
+      .single()
+
+    return { data: data as Property | null, error }
+  },
+
+  async updateProperty(id: string, updates: Partial<Property>) {
+    const { data, error } = await supabase
+      .from('properties')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single()
+    return { data: data as Property | null, error }
+  },
+
+  async deleteProperty(id: string) {
+    const { error } = await supabase.from('properties').delete().eq('id', id)
+    return { error }
+  },
+
+  // Approves a new property page or the pending rules/shared-photo edits.
+  async approveProperty(id: string) {
+    const { data: property, error: fetchError } = await supabase
+      .from('properties')
+      .select('*')
+      .eq('id', id)
+      .single()
+    if (fetchError || !property) return { data: null, error: fetchError }
+
+    const updates: Record<string, unknown> = {
+      verification: true,
+      pending_review: false,
+      rules_pending: null,
+      shared_images_pending: null,
+      rules: property.rules_pending ?? property.rules,
+      shared_images: property.shared_images_pending ?? property.shared_images,
+    }
+
+    const { data, error } = await supabase
+      .from('properties')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single()
+    return { data: data as Property | null, error }
+  },
 }
 
 // Storage functions for image upload
@@ -379,6 +552,16 @@ export const userApi = {
       .eq('username', username)
       .eq('phone_number', phone)
       .single();
+    return { data, error };
+  },
+
+  // Public hustler/sourcer page lookup
+  async getUserByUsername(username: string) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('id,username,phone_number,email')
+      .eq('username', username)
+      .maybeSingle();
     return { data, error };
   }
 } 

@@ -188,9 +188,12 @@ const RoomListings = ({ filters, searchQuery = '', onBookmark, customRooms, book
       const supabaseData = useRooms({
         roomType: filters.roomType !== 'all' ? filters.roomType : undefined,
         priceRange: filters.priceRange !== 'all' ? filters.priceRange : undefined,
-        area: filters.area !== 'all' ? filters.area : undefined
+        area: filters.area !== 'all' ? filters.area : undefined,
+        // Only vacant rooms are shown publicly; landlords hide occupied rooms
+        // by marking them occupied in the Manager dashboard.
+        status: 'vacant'
       });
-      rooms = (supabaseData.rooms || []).filter(room => room.verification);
+      rooms = (supabaseData.rooms || []).filter(room => room.verification && room.status === 'vacant');
       loading = supabaseData.loading;
       error = supabaseData.error;
     } catch (err) {

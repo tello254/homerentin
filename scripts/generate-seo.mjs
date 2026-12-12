@@ -31,10 +31,16 @@ function safeRoomCode(code) {
   return /^[A-Za-z0-9_-]+$/.test(code) ? code : '';
 }
 
+function safeSlug(slug) {
+  return /^[a-z0-9-]+$/.test(slug) ? slug : '';
+}
+
 async function fetchVerifiedRooms() {
   const query = new URLSearchParams({
     select: 'room_id,title,price,location,room_type,status,additional_info,images,updated_at,verification',
     verification: 'eq.true',
+    // Only vacant rooms are publicly listed; occupied/maintenance rooms are hidden.
+    status: 'eq.vacant',
     order: 'updated_at.desc',
   });
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rooms?${query}`, {
@@ -58,6 +64,31 @@ try {
   console.warn(`! Could not load rooms for the sitemap: ${error.message}`);
 }
 
+async function fetchVerifiedProperties() {
+  const query = new URLSearchParams({
+    select: 'public_slug,name,location,description,rules,shared_images,updated_at',
+    verification: 'eq.true',
+    order: 'updated_at.desc',
+  });
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/properties?${query}`, {
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    },
+  });
+  if (!response.ok) throw new Error(`Supabase properties request failed (${response.status})`);
+  const properties = await response.json();
+  return Array.isArray(properties) ? properties : [];
+}
+
+let properties = [];
+try {
+  properties = await fetchVerifiedProperties();
+  console.log(`✓ Loaded ${properties.length} verified properties for the sitemap`);
+} catch (error) {
+  console.warn(`! Could not load properties for the sitemap: ${error.message}`);
+}
+
 const today = new Date().toISOString().slice(0, 10);
 const pages = [{ path: '/', priority: '1.0', changefreq: 'daily', lastmod: today }];
 
@@ -69,6 +100,17 @@ for (const room of rooms) {
     priority: '0.8',
     changefreq: 'weekly',
     lastmod: (room.updated_at || today).slice(0, 10),
+  });
+}
+
+for (const property of properties) {
+  const slug = safeSlug(property.public_slug || '');
+  if (!slug) continue;
+  pages.push({
+    path: `/property/${slug}`,
+    priority: '0.9',
+    changefreq: 'weekly',
+    lastmod: (property.updated_at || today).slice(0, 10),
   });
 }
 
@@ -156,6 +198,61 @@ if (existsSync(shellPath)) {
     }
 
     const outDir = resolve(distDir, 'room', code);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(resolve(outDir, 'index.html'), html);
+  }
+
+  // Property collection pages — shareable mini-sites with their own preview.
+  for (const property of properties) {
+    const slug = safeSlug(property.public_slug || '');
+    if (!slug) continue;
+    const location = property.location || 'Kisii';
+    const title = `${property.name} — Rooms in ${location} | HomeRentin`;
+    const description = `${property.name} in ${location}. ${property.description || 'Shared facilities, house rules and vacant rooms.'} Contact HomeRentin to arrange a viewing.`.slice(0, 160);
+    const pageUrl = `${baseUrl}/property/${slug}`;
+    const shared = Array.isArray(property.shared_images) ? property.shared_images : [];
+    const image = String(shared[0]?.url || '').startsWith('http')
+      ? shared[0].url
+      : `${baseUrl}/og-banner.png`;
+    const snapshot = `<article id="seo-splash">
+        <h1>${escapeHtml(property.name)}</h1>
+        <p>${escapeHtml(location)} · Rental property</p>
+        <p>${escapeHtml(description)}</p>
+        ${property.rules ? `<h2>House rules</h2><p>${escapeHtml(property.rules)}</p>` : ''}
+        <p><a href="${baseUrl}/">Browse rooms near campus in Kisii</a></p>
+      </article>`;
+    const jsonLd = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ApartmentComplex',
+      name: property.name,
+      description,
+      url: pageUrl,
+      image,
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: location,
+        addressCountry: 'KE',
+      },
+    }).replace(/</g, '\\u003c');
+
+    let html = shell
+      .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(title)}</title>`)
+      .replace(/(<meta name="description" content=")[^"]*(")/, `$1${escapeHtml(description)}$2`)
+      .replace(/(<link rel="canonical" href=")[^"]*(")/, `$1${pageUrl}$2`)
+      .replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${escapeHtml(title)}$2`)
+      .replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${escapeHtml(description)}$2`)
+      .replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${pageUrl}$2`)
+      .replace(/(<meta property="og:image" content=")[^"]*(")/, `$1${escapeHtml(image)}$2`)
+      .replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${escapeHtml(title)}$2`)
+      .replace(/(<meta name="twitter:description" content=")[^"]*(")/, `$1${escapeHtml(description)}$2`)
+      .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${escapeHtml(image)}$2`)
+      .replace(/<div id="root">[\s\S]*?<\/div>/, `<div id="root">${snapshot}</div>`);
+
+    if (!html.includes('id="property-jsonld"')) {
+      html = html.replace('</head>', `<script id="property-jsonld" type="application/ld+json">${jsonLd}</script>\n  </head>`);
+    }
+
+    const outDir = resolve(distDir, 'property', slug);
     mkdirSync(outDir, { recursive: true });
     writeFileSync(resolve(outDir, 'index.html'), html);
   }

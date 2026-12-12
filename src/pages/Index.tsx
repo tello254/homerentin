@@ -9,21 +9,7 @@ import { Search, X } from 'lucide-react';
 import { Input } from '../components/ui/input';
 import type { Room } from '@/lib/supabase';
 import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, usePageMeta } from '@/components/Seo';
-import RoomEditModal from '../components/RoomEditModal';
-import { Dialog as UIDialog, DialogContent as UIDialogContent, DialogHeader as UIDialogHeader, DialogTitle as UIDialogTitle } from '../components/ui/dialog';
-import { Button } from '../components/ui/button';
-import AddRoom from './AddRoom';
-// Utility to get logged-in user's phone
-function getAccountPhone() {
-  const userStr = localStorage.getItem('currentUser');
-  if (!userStr) return '';
-  try {
-    const user = JSON.parse(userStr);
-    return user.phone || user.phone_number || '';
-  } catch {
-    return '';
-  }
-}
+import ManagerDashboard from './ManagerDashboard';
 
 function SignInPrompt({ title }: { title: string }) {
   return (
@@ -58,12 +44,7 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
   const [bookmarkedRooms, setBookmarkedRooms] = useState<Room[]>([]);
   const [activeTab, setActiveTab] = useState('home');
   const [showSearchModal, setShowSearchModal] = useState(false);
-  const [showUserAddRoom, setShowUserAddRoom] = useState(false);
-  const [userAddRoomLoading, setUserAddRoomLoading] = useState(false);
-  const [userAddRoomSuccess, setUserAddRoomSuccess] = useState(false);
-  const [showPhonePopup, setShowPhonePopup] = useState(false);
-  const [userPhone, setUserPhone] = useState(getAccountPhone());
-  const [phoneError, setPhoneError] = useState('');
+  const managerPhone = user?.phone || user?.phone_number || '';
 
   const handleFilterChange = (newFilters: typeof filters) => {
     setFilters(newFilters);
@@ -77,18 +58,6 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
       setShowSearchModal(false);
       setSearchQuery('');
     }
-  };
-
-  // Phone popup submit
-  const handlePhoneSubmit = () => {
-    // Simple Safaricom validation: starts with 07 and 10 digits
-    if (!/^07\d{8}$/.test(userPhone)) {
-      setPhoneError('Please enter a valid Safaricom number (e.g., 07XXXXXXXX)');
-      return;
-    }
-    setPhoneError('');
-    setShowPhonePopup(false);
-    setShowUserAddRoom(true);
   };
 
   const handleSearchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -123,17 +92,6 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
       // Add to bookmarks
       setBookmarkedRooms(prev => [...prev, room]);
     }
-  };
-
-  // User add room submit handler — the room is already saved by RoomEditModal,
-  // so only show the congratulatory overlay here (no second create!)
-  const handleUserAddRoom = async (roomData: any) => {
-    setUserAddRoomSuccess(true);
-    setTimeout(() => {
-      setShowUserAddRoom(false);
-      setUserAddRoomSuccess(false);
-      setUserPhone('');
-    }, 3500);
   };
 
   const renderContent = () => {
@@ -193,11 +151,11 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
             <AccountPage onLogout={onLogout} />
           </>
         );
-      case 'add-rooms':
+      case 'manager':
         if (!user) {
-          return <SignInPrompt title="Sign in to list a room" />;
+          return <SignInPrompt title="Sign in to manage your properties" />;
         }
-        return <AddRoom userPhone={userPhone} />;
+        return <ManagerDashboard userPhone={managerPhone} username={user?.username || ''} />;
       default:
         return (
           <>
@@ -271,32 +229,6 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
         </div>
       )}
 
-      {/* User Add Room Modal */}
-      {showUserAddRoom && (
-        <RoomEditModal
-          room={null}
-          isOpen={showUserAddRoom}
-          onClose={() => setShowUserAddRoom(false)}
-          onSave={handleUserAddRoom}
-          isCreateMode={true}
-          hideVerifiedToggle={true}
-          loading={userAddRoomLoading}
-          success={userAddRoomSuccess}
-          userMode={true}
-          userPhone={userPhone}
-        />
-      )}
-
-      {/* Congratulatory Note Overlay - always on top */}
-      {userAddRoomSuccess && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black bg-opacity-60">
-          <div className="bg-white rounded-lg p-6 max-w-sm mx-auto text-center shadow-lg">
-            <h2 className="text-2xl font-bold mb-2 text-kisu-green">Thank you!</h2>
-            <p className="text-gray-700 mb-2">Your property has been submitted for review.</p>
-            <p className="text-gray-600">After review, your property will be uploaded. Good day!</p>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -1,0 +1,849 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  BadgeCheck,
+  Building2,
+  CheckCircle2,
+  Clock3,
+  Copy,
+  Eye,
+  EyeOff,
+  Home,
+  ImagePlus,
+  Loader2,
+  MapPin,
+  Pencil,
+  Plus,
+  Trash2,
+  UserCog,
+  Users,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import RoomImage from '@/components/RoomImage';
+import RoomEditModal from '@/components/RoomEditModal';
+import PropertyFormModal from '@/components/PropertyFormModal';
+import { propertiesApi, roomsApi, type Property, type Room } from '@/lib/supabase';
+
+interface ManagerDashboardProps {
+  userPhone: string;
+  username?: string;
+}
+
+const statusStyles: Record<string, string> = {
+  vacant: 'bg-green-50 text-green-700 border-green-200',
+  occupied: 'bg-red-50 text-red-700 border-red-200',
+  pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  maintenance: 'bg-orange-50 text-orange-700 border-orange-200',
+};
+
+const statusLabels: Record<string, string> = {
+  vacant: 'Vacant',
+  occupied: 'Occupied',
+  maintenance: 'Maintenance',
+  pending: 'Pending',
+};
+
+const phoneKey = (value: string) => (value || '').replace(/\D/g, '').slice(-9);
+
+const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) => {
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Property page modal
+  const [propertyFormOpen, setPropertyFormOpen] = useState(false);
+  const [editingProperty, setEditingProperty] = useState<Property | null>(null);
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
+
+  // Add-room flow
+  const [addChoiceOpen, setAddChoiceOpen] = useState(false);
+  const [propertyChoiceOpen, setPropertyChoiceOpen] = useState(false);
+  const [commissionOpen, setCommissionOpen] = useState(false);
+  const [standaloneRoomOpen, setStandaloneRoomOpen] = useState(false);
+  const [standaloneSource, setStandaloneSource] = useState<'landlord' | 'hustler'>('landlord');
+  const [propertyRoomFormId, setPropertyRoomFormId] = useState<string | null>(null);
+
+  // Attach existing room to a property
+  const [attachOpen, setAttachOpen] = useState(false);
+
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+
+  const fetchData = useCallback(async () => {
+    if (!userPhone || userPhone.trim() === '') {
+      setRooms([]);
+      setProperties([]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+      const phone = phoneKey(userPhone);
+
+      const [roomsResult, propertiesResult] = await Promise.all([
+        roomsApi.getRooms(),
+        propertiesApi.getProperties(),
+      ]);
+      if (roomsResult.error) throw roomsResult.error;
+      if (propertiesResult.error) throw propertiesResult.error;
+
+      const ownedRooms = (roomsResult.data || []).filter(
+        (room) => phoneKey(room.user_phone || '') === phone
+      );
+      const ownedProperties = (propertiesResult.data || []).filter(
+        (property) => phoneKey(property.user_phone || '') === phone
+      );
+
+      setRooms(ownedRooms.slice().sort((a, b) => (a.position ?? 0) - (b.position ?? 0)));
+      setProperties(ownedProperties);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load your properties');
+    } finally {
+      setLoading(false);
+    }
+  }, [userPhone]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const standaloneRooms = useMemo(() => rooms.filter((room) => !room.property_id), [rooms]);
+  const hustlerRooms = useMemo(
+    () => rooms.filter((room) => room.listing_source === 'hustler'),
+    [rooms]
+  );
+
+  const counts = useMemo(() => {
+    const live = rooms.filter((room) => room.verification && room.status === 'vacant').length;
+    const occupied = rooms.filter((room) => room.status === 'occupied').length;
+    const pending =
+      rooms.filter((room) => !room.verification).length +
+      properties.filter((property) => !property.verification || property.pending_review).length;
+    return { properties: properties.length, live, occupied, pending };
+  }, [rooms, properties]);
+
+  const selectedPropertyRooms = useMemo(
+    () => (selectedProperty ? rooms.filter((room) => room.property_id === selectedProperty.id) : []),
+    [rooms, selectedProperty]
+  );
+
+  const propertyUrl = (property: Property) =>
+    `${window.location.origin}/property/${property.public_slug}`;
+
+  const hustlerUrl = username ? `${window.location.origin}/u/${username}` : '';
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link copied.');
+    } catch {
+      window.prompt('Copy this link:', url);
+    }
+  };
+
+  const updateStatus = async (room: Room, status: Room['status']) => {
+    setUpdatingId(room.id);
+    try {
+      const { error: updateError } = await roomsApi.updateRoom(room.id, { status });
+      if (updateError) throw updateError;
+      setRooms((prev) => prev.map((item) => (item.id === room.id ? { ...item, status } : item)));
+      if (status === 'vacant') {
+        toast.success(
+          room.verification
+            ? 'Room is live again.'
+            : 'Marked vacant. It will go live once approved.'
+        );
+      } else {
+        toast.success('Room hidden from renters.');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the room');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleDeleteRoom = async (room: Room) => {
+    if (!window.confirm(`Delete "${room.title}"? This cannot be undone.`)) return;
+    setDeletingId(room.id);
+    try {
+      const { error: deleteError } = await roomsApi.deleteRoom(room.id);
+      if (deleteError) throw deleteError;
+      setRooms((prev) => prev.filter((item) => item.id !== room.id));
+      toast.success('Room deleted.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the room');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleDeleteProperty = async (property: Property) => {
+    if (!window.confirm(`Delete the property "${property.name}"? Its rooms will become independent listings.`)) return;
+    try {
+      const { error: deleteError } = await propertiesApi.deleteProperty(property.id);
+      if (deleteError) throw deleteError;
+      setSelectedProperty(null);
+      await fetchData();
+      toast.success('Property deleted.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the property');
+    }
+  };
+
+  const handlePropertySaved = async () => {
+    setPropertyFormOpen(false);
+    setEditingProperty(null);
+    setSelectedProperty(null);
+    await fetchData();
+    toast.success('Property saved. An admin will review property pages before they go live.');
+  };
+
+  const handleRoomSaved = async (message: string) => {
+    setStandaloneRoomOpen(false);
+    setPropertyRoomFormId(null);
+    await fetchData();
+    toast.success(message);
+  };
+
+  const handleAttachRoom = async (room: Room) => {
+    if (!selectedProperty) return;
+    try {
+      const { error: attachError } = await roomsApi.updateRoom(room.id, {
+        property_id: selectedProperty.id,
+        listing_source: 'landlord',
+      });
+      if (attachError) throw attachError;
+      setAttachOpen(false);
+      await fetchData();
+      toast.success(`"${room.title}" added to ${selectedProperty.name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not attach the room');
+    }
+  };
+
+  const renderRoomCard = (room: Room) => {    const isUpdating = updatingId === room.id;
+    const isDeleting = deletingId === room.id;
+    const isLive = room.verification && room.status === 'vacant';
+
+    return (
+      <article key={room.id} className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+        <div className="flex gap-3 p-3">
+          <RoomImage
+            src={room.images?.[0] || null}
+            alt={room.title}
+            containerClassName="h-24 w-24 shrink-0 rounded-xl"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="truncate font-semibold text-gray-900">{room.title}</h3>
+                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  <span className="truncate">
+                    Room {room.room_id || '—'} · {room.location || 'Kisii'}
+                  </span>
+                </p>
+              </div>
+              {isLive ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700">
+                  <Eye className="h-3 w-3" />
+                  Live
+                </span>
+              ) : !room.verification ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                  <Clock3 className="h-3 w-3" />
+                  Pending
+                </span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
+                  <EyeOff className="h-3 w-3" />
+                  Hidden
+                </span>
+              )}
+            </div>
+
+            <p className="mt-1 font-bold text-kisu-green">
+              KES {room.price.toLocaleString()}
+              <span className="text-[11px] font-normal text-gray-500">
+                /{room.payment_type === 'monthly' ? 'month' : room.payment_type}
+              </span>
+            </p>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusStyles[room.status] || statusStyles.pending}`}>
+                {statusLabels[room.status] || room.status}
+              </span>
+              {room.listing_source === 'hustler' && (
+                <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
+                  Sourced listing
+                </span>
+              )}
+              {room.verification ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500">
+                  <BadgeCheck className="h-3.5 w-3.5 text-kisu-green" />
+                  Approved
+                </span>
+              ) : (
+                <span className="text-[11px] text-amber-600">Awaiting review</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2.5">
+          {room.status === 'vacant' ? (
+            <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => updateStatus(room, 'occupied')} className="border-gray-200 text-gray-700">
+              {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <EyeOff className="mr-1 h-3.5 w-3.5" />}
+              Mark occupied
+            </Button>
+          ) : (
+            <Button size="sm" disabled={isUpdating} onClick={() => updateStatus(room, 'vacant')} className="bg-kisu-green text-white hover:bg-kisu-green-dark">
+              {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1 h-3.5 w-3.5" />}
+              Mark vacant
+            </Button>
+          )}
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setEditingRoom(room);
+            }}
+            className="border-gray-200 text-gray-700"
+          >
+            <Pencil className="mr-1 h-3.5 w-3.5" />
+            Edit
+          </Button>
+
+          {isLive && (
+            <Link
+              to={`/room/${encodeURIComponent(room.room_id)}`}
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-gray-200 px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              View
+            </Link>
+          )}
+
+          <Button
+            size="icon"
+            variant="ghost"
+            disabled={isDeleting}
+            onClick={() => handleDeleteRoom(room)}
+            className="ml-auto h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700"
+            aria-label={`Delete ${room.title}`}
+          >
+            {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+          </Button>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 pb-28">
+      <div className="bg-kisu-green px-4 pb-14 pt-5 text-white">
+        <div className="mx-auto max-w-3xl">
+          <div className="flex items-center gap-2 text-sm font-medium text-white/80">
+            <UserCog className="h-4 w-4" />
+            Landlord &amp; sourcer tools
+          </div>
+          <h1 className="mt-1 text-2xl font-bold">Manager</h1>
+          <p className="mt-1 max-w-md text-sm text-white/85">
+            Create a property page for a whole compound, or list individual rooms. You control what renters see.
+          </p>
+        </div>
+      </div>
+
+      <div className="mx-auto -mt-10 max-w-3xl px-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: 'Properties', value: counts.properties, icon: Building2 },
+            { label: 'Live rooms', value: counts.live, icon: Eye },
+            { label: 'Occupied', value: counts.occupied, icon: EyeOff },
+            { label: 'Pending', value: counts.pending, icon: Clock3 },
+          ].map((stat) => (
+            <div key={stat.label} className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
+              <stat.icon className="h-4 w-4 text-kisu-green" />
+              <p className="mt-2 text-2xl font-bold leading-none text-gray-900">{stat.value}</p>
+              <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-gray-500">{stat.label}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Properties */}
+        <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Rental properties</h2>
+              <p className="text-xs text-gray-500">Shared rules and facilities, then rooms inside.</p>
+            </div>
+            <Button
+              onClick={() => setPropertyChoiceOpen(true)}
+              className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              Add property
+            </Button>
+          </div>
+
+          {loading && (
+            <div className="py-8 text-center">
+              <Loader2 className="mx-auto h-6 w-6 animate-spin text-kisu-green" />
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+              {error}{' '}
+              <button type="button" onClick={fetchData} className="font-semibold underline">Retry</button>
+            </div>
+          )}
+
+          {!loading && !error && properties.length === 0 && (
+            <div className="mt-3 rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
+              <Building2 className="mx-auto h-8 w-8 text-gray-300" />
+              <p className="mt-2 text-sm font-medium text-gray-700">No property pages yet</p>
+              <p className="text-xs text-gray-500">Create one if you own or manage a compound with shared facilities.</p>
+            </div>
+          )}
+
+          <div className="mt-3 space-y-3">
+            {properties.map((property) => {
+              const roomsHere = rooms.filter((room) => room.property_id === property.id);
+              const liveHere = roomsHere.filter((room) => room.verification && room.status === 'vacant').length;
+              const pending = !property.verification || property.pending_review;
+              return (
+                <article key={property.id} className="overflow-hidden rounded-xl border border-gray-100">
+                  <div className="flex gap-3 p-3">
+                    <RoomImage
+                      src={property.shared_images?.[0]?.url || null}
+                      alt={property.name}
+                      containerClassName="h-20 w-24 shrink-0 rounded-lg"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="truncate font-semibold text-gray-900">{property.name}</h3>
+                        {!property.verification ? (
+                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Pending</span>
+                        ) : property.pending_review ? (
+                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Edits pending</span>
+                        ) : (
+                          <span className="shrink-0 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[10px] font-semibold text-green-700">Live</span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500">
+                        <MapPin className="h-3 w-3" />
+                        <span className="truncate">{property.location || 'Kisii'}</span>
+                      </p>
+                      <p className="mt-1 text-xs text-gray-600">
+                        {roomsHere.length} room{roomsHere.length === 1 ? '' : 's'} · {liveHere} live
+                      </p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => copyLink(propertyUrl(property))}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-kisu-green"
+                        >
+                          <Copy className="h-3 w-3" /> Copy link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProperty(property)}
+                          className="text-[11px] font-medium text-gray-600 underline"
+                        >
+                          Open
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hustler share page */}
+        {username && hustlerRooms.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-purple-100 bg-white p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-purple-50 p-2 text-purple-700">
+                <Users className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold text-gray-900">My sourced listings page</h2>
+                <p className="text-xs text-gray-500">
+                  Share one link with all the rooms you sourced. It is clearly labelled as independent listings — not one compound.
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Input readOnly value={hustlerUrl} className="h-8 text-xs" />
+                  <Button size="sm" variant="outline" onClick={() => copyLink(hustlerUrl)}>
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link to={`/u/${username}`} target="_blank">Open</Link>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Standalone rooms */}
+        <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Independent rooms</h2>
+              <p className="text-xs text-gray-500">Rooms not attached to a property page.</p>
+            </div>
+            <Button
+              onClick={() => setAddChoiceOpen(true)}
+              className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              Add room
+            </Button>
+          </div>
+
+          <div className="mt-3 space-y-3">
+            {!loading && standaloneRooms.length === 0 && (
+              <div className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
+                <Home className="mx-auto h-8 w-8 text-gray-300" />
+                <p className="mt-2 text-sm font-medium text-gray-700">No independent rooms yet</p>
+                <p className="text-xs text-gray-500">Add a room, or attach existing rooms to a property page.</p>
+              </div>
+            )}
+            {standaloneRooms.map(renderRoomCard)}
+          </div>
+        </div>
+      </div>
+
+      {/* Add-property choice — sourcing info only on the sourcer path */}
+      <Dialog open={propertyChoiceOpen} onOpenChange={setPropertyChoiceOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add a rental property</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setPropertyChoiceOpen(false);
+                setEditingProperty(null);
+                setPropertyFormOpen(true);
+              }}
+              className="w-full rounded-xl border border-gray-200 p-3 text-left transition-colors hover:bg-gray-50"
+            >
+              <p className="font-semibold text-gray-900">I own or manage this property</p>
+              <p className="text-xs text-gray-500">
+                Create a property page with shared rules, facilities and rooms.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPropertyChoiceOpen(false);
+                setCommissionOpen(true);
+              }}
+              className="w-full rounded-xl border border-purple-200 bg-purple-50/50 p-3 text-left transition-colors hover:bg-purple-50"
+            >
+              <p className="font-semibold text-gray-900">I&apos;m sourcing rooms for landlords</p>
+              <p className="text-xs text-gray-500">
+                Earn KES 50 per rented room. Sourced rooms are added individually, not as a shared compound.
+              </p>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add-room choice — commission explainer only appears on the hustler path */}
+      <Dialog open={addChoiceOpen} onOpenChange={setAddChoiceOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add a room</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => { setAddChoiceOpen(false); setStandaloneSource('landlord'); setStandaloneRoomOpen(true); }}
+              className="w-full rounded-xl border border-gray-200 p-3 text-left transition-colors hover:bg-gray-50"
+            >
+              <p className="font-semibold text-gray-900">I own this property</p>
+              <p className="text-xs text-gray-500">List a room from your own rental property.</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAddChoiceOpen(false); setCommissionOpen(true); }}
+              className="w-full rounded-xl border border-purple-200 bg-purple-50/50 p-3 text-left transition-colors hover:bg-purple-50"
+            >
+              <p className="font-semibold text-gray-900">I&apos;m sourcing for a landlord</p>
+              <p className="text-xs text-gray-500">List a room for someone else and earn KES 50 when it is rented.</p>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={commissionOpen} onOpenChange={setCommissionOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Earn KES 50 per rented room</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm text-gray-700">
+            <p>
+              List rooms you are helping a landlord fill. When a tenant moves in through HomeRentin,
+              we pay <b>KES 50</b> to the phone number on your account.
+            </p>
+            <div className="rounded-lg bg-gray-50 p-3 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Payout phone</p>
+              <p className="mt-1 font-mono text-lg">{userPhone}</p>
+            </div>
+            <p className="text-xs text-gray-500">
+              Your listings will be clearly labelled as sourced/independent listings.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCommissionOpen(false)}>Cancel</Button>
+            <Button
+              onClick={() => { setCommissionOpen(false); setStandaloneSource('hustler'); setStandaloneRoomOpen(true); }}
+              className="bg-kisu-green text-white hover:bg-kisu-green-dark"
+            >
+              Continue
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Property detail */}
+      <Dialog open={!!selectedProperty} onOpenChange={(open) => { if (!open) setSelectedProperty(null); }}>
+        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+          {selectedProperty && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <Building2 className="h-5 w-5 text-kisu-green" />
+                  {selectedProperty.name}
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {!selectedProperty.verification ? (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">Pending admin approval</span>
+                  ) : selectedProperty.pending_review ? (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">New rule/photo edits pending</span>
+                  ) : (
+                    <span className="rounded-full border border-green-200 bg-green-50 px-2 py-0.5 font-semibold text-green-700">Live</span>
+                  )}
+                  <span className="text-gray-500">{selectedProperty.location || 'Kisii'}</span>
+                </div>
+
+                {selectedProperty.description && (
+                  <p className="text-sm text-gray-700">{selectedProperty.description}</p>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-gray-900">Share this property</p>
+                    <span className="text-[11px] text-gray-500">/property/{selectedProperty.public_slug}</span>
+                  </div>
+                  <div className="mt-1 flex gap-2">
+                    <Input readOnly value={propertyUrl(selectedProperty)} className="h-9 text-xs" />
+                    <Button size="sm" variant="outline" onClick={() => copyLink(propertyUrl(selectedProperty))}>
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                  {!selectedProperty.verification && (
+                    <p className="mt-1 text-[11px] text-amber-600">The link will work after an admin approves the property page.</p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-gray-900">Shared facilities</p>
+                  {(selectedProperty.shared_images_pending ?? selectedProperty.shared_images ?? []).length === 0 ? (
+                    <p className="text-xs text-gray-500">No shared facility photos yet.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(selectedProperty.shared_images_pending ?? selectedProperty.shared_images ?? []).map((image, index) => (
+                        <div key={`${image.url}-${index}`} className="overflow-hidden rounded-lg border bg-gray-50">
+                          <img src={image.url} alt={image.caption || 'Shared facility'} className="aspect-[4/3] w-full object-cover" />
+                          {image.caption && <p className="px-2 py-1 text-[11px] font-medium text-gray-600">{image.caption}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">Rules</p>
+                  <p className="mt-1 whitespace-pre-line rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+                    {selectedProperty.rules_pending ?? selectedProperty.rules ?? 'No rules added yet.'}
+                  </p>
+                  {selectedProperty.pending_review && (
+                    <p className="mt-1 text-[11px] text-amber-600">
+                      These are your latest edits. They replace the live version after admin approval.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 border-t pt-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedProperty(null);
+                      setEditingProperty(selectedProperty);
+                      setPropertyFormOpen(true);
+                    }}
+                  >
+                    <Pencil className="mr-1 h-3.5 w-3.5" />
+                    Edit property
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="bg-kisu-green text-white hover:bg-kisu-green-dark"
+                    onClick={() => {
+                      setPropertyRoomFormId(selectedProperty.id);
+                      setSelectedProperty(null);
+                    }}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    Add room here
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAttachOpen(true)}
+                  >
+                    Attach existing room
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-auto text-red-600"
+                    onClick={() => handleDeleteProperty(selectedProperty)}
+                  >
+                    <Trash2 className="mr-1 h-3.5 w-3.5" />
+                    Delete
+                  </Button>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-gray-900">Rooms in this property</p>
+                  {selectedPropertyRooms.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-gray-200 px-3 py-4 text-center text-xs text-gray-500">
+                      No rooms attached yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">{selectedPropertyRooms.map(renderRoomCard)}</div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Attach existing standalone room */}
+      <Dialog open={attachOpen} onOpenChange={setAttachOpen}>
+        <DialogContent className="max-h-[80vh] max-w-md overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Attach an existing room</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-gray-500">
+            Pick one of your independent rooms to move it under this property. It becomes a landlord-managed room.
+          </p>
+          <div className="mt-2 space-y-2">
+            {standaloneRooms.length === 0 ? (
+              <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">You have no independent rooms to attach.</p>
+            ) : (
+              standaloneRooms.map((room) => (
+                <button
+                  type="button"
+                  key={room.id}
+                  onClick={() => handleAttachRoom(room)}
+                  className="flex w-full items-center gap-3 rounded-lg border border-gray-200 p-2 text-left hover:bg-gray-50"
+                >
+                  <RoomImage src={room.images?.[0] || null} alt={room.title} containerClassName="h-12 w-12 shrink-0 rounded-md" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-gray-900">{room.title}</span>
+                    <span className="block text-xs text-gray-500">KES {room.price.toLocaleString()} · {room.location || 'Kisii'}</span>
+                  </span>
+                  <Plus className="h-4 w-4 text-kisu-green" />
+                </button>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Create / edit property */}
+      {propertyFormOpen && (
+        <PropertyFormModal
+          property={editingProperty}
+          isOpen
+          onClose={() => { setPropertyFormOpen(false); setEditingProperty(null); }}
+          onSave={handlePropertySaved}
+          userPhone={userPhone}
+        />
+      )}
+
+      {/* Add standalone room */}
+      {standaloneRoomOpen && (
+        <RoomEditModal
+          room={null}
+          isOpen
+          onClose={() => setStandaloneRoomOpen(false)}
+          onSave={() => handleRoomSaved('Room submitted for review.')}
+          isCreateMode
+          hideVerifiedToggle
+          userMode
+          userPhone={userPhone}
+          listingSource={standaloneSource}
+        />
+      )}
+
+      {/* Edit independent room */}
+      {editingRoom && (
+        <RoomEditModal
+          room={editingRoom}
+          isOpen
+          onClose={() => setEditingRoom(null)}
+          onSave={() => {
+            setEditingRoom(null);
+            fetchData();
+            toast.success('Room updated.');
+          }}
+          hideVerifiedToggle
+          userMode
+          userPhone={userPhone}
+        />
+      )}
+
+      {/* Add room inside a property */}
+      {propertyRoomFormId && (
+        <RoomEditModal
+          room={null}
+          isOpen
+          onClose={() => setPropertyRoomFormId(null)}
+          onSave={() => handleRoomSaved('Room added to the property and submitted for review.')}
+          isCreateMode
+          hideVerifiedToggle
+          userMode
+          userPhone={userPhone}
+          propertyId={propertyRoomFormId}
+          listingSource="landlord"
+        />
+      )}
+    </div>
+  );
+};
+
+export default ManagerDashboard;

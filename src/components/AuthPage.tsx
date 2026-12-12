@@ -115,7 +115,7 @@ const AuthPage = ({ onLogin }: AuthPageProps) => {
           setError(result.error);
         } else {
           console.log('✅ Login successful:', result.data);
-          onLogin(); // Call the onLogin prop to authenticate the user
+          onLogin(result.data); // Pass the signed-in user so App can update immediately
         }
       }
     } catch (err) {

@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit, Trash2, Eye, LogOut, Users, Search, EyeOff } from 'lucide-react';
+import { Plus, Edit, Trash2, Eye, LogOut, Users, Search, EyeOff, Building2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useRooms } from '@/hooks/useSupabase';
-import { roomsApi } from '@/lib/supabase';
-import type { Room } from '@/lib/supabase';
+import { roomsApi, propertiesApi } from '@/lib/supabase';
+import type { Room, Property } from '@/lib/supabase';
 import RoomEditModal from '@/components/RoomEditModal';
 import { useNavigate } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable, DropResult } from 'react-beautiful-dnd';
@@ -19,6 +20,8 @@ interface AdminDashboardProps {
 const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => {
   const navigate = useNavigate();
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [reviewingProperty, setReviewingProperty] = useState<Property | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -48,6 +51,29 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     }
   };
 
+  const fetchProperties = async () => {
+    try {
+      const { data, error } = await propertiesApi.getProperties();
+      if (error) throw error;
+      setProperties(data || []);
+    } catch (err) {
+      console.error('Failed to fetch properties:', err);
+    }
+  };
+
+  const handleApproveProperty = async (property: Property) => {
+    try {
+      const { error } = await propertiesApi.approveProperty(property.id);
+      if (error) throw error;
+      await fetchProperties();
+      setReviewingProperty(null);
+      alert('Property page approved and live. Rooms still need their own approval.');
+    } catch (err) {
+      console.error('Failed to approve property:', err);
+      alert('Failed to approve property');
+    }
+  };
+
   // Handle drag end
   const handleDragEnd = async (result: DropResult) => {
     if (!result.destination) return;
@@ -68,6 +94,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
 
   useEffect(() => {
     fetchRooms();
+    fetchProperties();
   }, []);
 
   // Filter rooms by search query and type
@@ -310,6 +337,88 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
           </Card>
         </div>
 
+        {/* Property pages awaiting review or live */}
+        <div className="mb-6 rounded-xl border bg-white p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Building2 className="h-5 w-5 text-blue-600" />
+            <h2 className="text-lg font-semibold text-gray-900">Property pages</h2>
+            <span className="ml-auto text-xs text-gray-500">
+              {properties.filter((property) => !property.verification || property.pending_review).length} awaiting review
+            </span>
+          </div>
+
+          {properties.length === 0 ? (
+            <p className="text-sm text-gray-500">No property pages have been created yet.</p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {properties.map((property) => {
+                const pending = !property.verification || property.pending_review;
+                return (
+                  <div key={property.id} className="flex items-start gap-3 rounded-lg border border-gray-100 p-3">
+                    <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md bg-gray-100">
+                      {property.shared_images?.[0]?.url ? (
+                        <img
+                          src={property.shared_images[0].url}
+                          alt={property.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <Building2 className="h-5 w-5 text-gray-300" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start gap-2">
+                        <p className="truncate font-semibold text-gray-900">{property.name}</p>
+                        {property.verification && !property.pending_review && (
+                          <Badge className="bg-green-600 text-white">Live</Badge>
+                        )}
+                        {!property.verification && (
+                          <Badge className="bg-amber-500 text-white">New</Badge>
+                        )}
+                        {property.verification && property.pending_review && (
+                          <Badge className="bg-amber-500 text-white">Edits</Badge>
+                        )}
+                      </div>
+                      <p className="truncate text-xs text-gray-500">{property.location || 'Kisii'}</p>
+                      <p className="truncate text-xs text-gray-500">{property.user_phone}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setReviewingProperty(property)}
+                          className="text-xs font-medium text-blue-600 underline"
+                        >
+                          Review details
+                        </button>
+                        {property.verification && (
+                          <a
+                            href={`/property/${property.public_slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-medium text-blue-600 underline"
+                          >
+                            View page
+                          </a>
+                        )}
+                        {pending && (
+                          <Button
+                            size="sm"
+                            className="h-7 bg-green-600 px-2 text-xs text-white hover:bg-green-700"
+                            onClick={() => handleApproveProperty(property)}
+                          >
+                            Approve
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Search Results Info */}
         {searchQuery.trim() && (
           <div className="mb-4 p-3 bg-blue-50 rounded-lg">
@@ -440,6 +549,85 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
           </div>
         )}
       </div>
+
+      {/* Property review modal */}
+      <Dialog open={!!reviewingProperty} onOpenChange={(open) => { if (!open) setReviewingProperty(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          {reviewingProperty && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{reviewingProperty.name}</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="text-sm text-gray-600">
+                  <p>{reviewingProperty.location || 'Kisii'}</p>
+                  <p className="font-mono text-xs">{reviewingProperty.user_phone}</p>
+                  <p className="mt-1 text-xs">
+                    {reviewingProperty.verification
+                      ? reviewingProperty.pending_review
+                        ? 'Approved property with new edits waiting for review'
+                        : 'Live property page'
+                      : 'New property page awaiting approval'}
+                  </p>
+                </div>
+
+                {reviewingProperty.description && (
+                  <p className="text-sm text-gray-700">{reviewingProperty.description}</p>
+                )}
+
+                <div>
+                  <p className="mb-2 text-sm font-semibold text-gray-900">Shared facility photos</p>
+                  {(reviewingProperty.shared_images_pending ?? reviewingProperty.shared_images ?? []).length === 0 ? (
+                    <p className="text-xs text-gray-500">No shared facility photos.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(reviewingProperty.shared_images_pending ?? reviewingProperty.shared_images ?? []).map((image, index) => (
+                        <figure key={`${image.url}-${index}`} className="overflow-hidden rounded-lg border bg-gray-50">
+                          <img src={image.url} alt={image.caption || 'Shared facility'} className="aspect-[4/3] w-full object-cover" />
+                          {image.caption && (
+                            <figcaption className="px-2 py-1 text-[11px] text-gray-600">{image.caption}</figcaption>
+                          )}
+                        </figure>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">Rules</p>
+                  <p className="mt-1 whitespace-pre-line rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+                    {reviewingProperty.rules_pending ?? reviewingProperty.rules ?? 'No rules added.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                  {(!reviewingProperty.verification || reviewingProperty.pending_review) && (
+                    <Button
+                      className="bg-green-600 text-white hover:bg-green-700"
+                      onClick={() => handleApproveProperty(reviewingProperty)}
+                    >
+                      Approve
+                    </Button>
+                  )}
+                  {reviewingProperty.verification && (
+                    <a
+                      href={`/property/${reviewingProperty.public_slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sm font-medium text-blue-600 underline"
+                    >
+                      Open page
+                    </a>
+                  )}
+                  <Button variant="outline" className="ml-auto" onClick={() => setReviewingProperty(null)}>
+                    Close
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Modal */}
       <RoomEditModal

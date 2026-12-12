@@ -10,6 +10,12 @@
   to = "/room/:code/index.html"
   status = 200
 
+# Prerendered property collection pages (shareable landlord pages)
+[[redirects]]
+  from = "/property/:slug"
+  to = "/property/:slug/index.html"
+  status = 200
+
 # Same for the prerendered keyword landing pages
 [[redirects]]
   from = "/houses-for-rent-in-kisii"

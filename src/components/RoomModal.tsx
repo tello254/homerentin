@@ -4,6 +4,7 @@ import { X, ChevronLeft, ChevronRight, MapPin, Phone, MessageCircle, Star, Clock
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import PropertyLink from '@/components/PropertyLink';
 import type { Room } from '@/lib/supabase';
 
 interface RoomModalProps {
@@ -249,6 +250,13 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
             <MapPin className="w-4 h-4 mr-2" />
             <span className="text-sm">{room.location}</span>
           </div>
+
+          {room.listing_source === 'hustler' && (
+            <p className="mb-2 inline-flex rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
+              Sourced listing · arranged by HomeRentin
+            </p>
+          )}
+          {room.property_id && <PropertyLink propertyId={room.property_id} className="mb-3" />}
           
           <div className="flex justify-between items-center text-sm text-gray-500 mb-4">
             <div className="flex items-center gap-1">

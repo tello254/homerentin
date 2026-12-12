@@ -21,6 +21,8 @@ interface RoomEditModalProps {
   success?: boolean;
   userMode?: boolean;
   userPhone?: string;
+  propertyId?: string;
+  listingSource?: 'landlord' | 'hustler' | 'independent';
 }
 
 type RoomForm = Partial<Room> & { user_phone?: string, terms?: string };
@@ -51,9 +53,11 @@ const defaultRoom: RoomForm = {
   position: 0,
   images: [],
   terms: '',
+  property_id: null,
+  listing_source: 'independent',
 };
 
-const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifiedToggle, userMode, userPhone }: RoomEditModalProps) => {
+const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifiedToggle, userMode, userPhone, propertyId, listingSource }: RoomEditModalProps) => {
   const [form, setForm] = useState<RoomForm>({ ...defaultRoom, user_phone: userPhone || '' });
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -75,9 +79,17 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
     if (room && !isCreateMode) {
       setForm({ ...room, user_phone: (room as any).user_phone || userPhone || '' });
     } else {
-      setForm({ ...defaultRoom, user_phone: userPhone || '' });
+      setForm({
+        ...defaultRoom,
+        user_phone: userPhone || '',
+        property_id: propertyId || null,
+        listing_source: listingSource || (propertyId ? 'landlord' : 'independent'),
+        // Prefill the contact number for landlords so new listings are
+        // immediately contactable; they can still change it.
+        ...(userMode && userPhone ? { landlord_phone: userPhone } : {}),
+      });
     }
-  }, [room, isCreateMode, userPhone]);
+  }, [room, isCreateMode, userMode, userPhone, propertyId, listingSource]);
 
   const handleChange = (field: keyof Room, value: any) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -85,7 +97,12 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if ((form.images || []).length >= 10) {
+      setError('You can upload up to 10 photos per room.');
+      return;
+    }
     setUploading(true);
     setError(null);
     try {
@@ -115,6 +132,10 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
 
   const handleSaveCameraImage = async () => {
     if (!cameraFile) return;
+    if ((form.images || []).length >= 10) {
+      setError('You can upload up to 10 photos per room.');
+      return;
+    }
     setUploading(true);
     setError(null);
     try {
@@ -237,6 +258,8 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
         images: form.images || [],
         user_phone: form.user_phone || userPhone || '',
         terms: form.terms,
+        property_id: form.property_id ?? propertyId ?? null,
+        listing_source: form.listing_source || listingSource || (propertyId ? 'landlord' : 'independent'),
       };
       
       console.log('Submitting room data:', roomData);

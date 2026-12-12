@@ -92,7 +92,7 @@ export const LANDING_PAGES: LandingPageDef[] = [
 ];
 
 export function filterRoomsForLanding(def: LandingPageDef, rooms: Room[]): Room[] {
-  let list = rooms.filter((r) => r.verification);
+  let list = rooms.filter((r) => r.verification && r.status === 'vacant');
   if (def.roomTypes.length) {
     list = list.filter((r) => def.roomTypes.includes(r.room_type));
   }
