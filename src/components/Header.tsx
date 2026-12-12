@@ -4,8 +4,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Button } from '@/components/ui/button';
 import FilterTabs from './FilterTabs';
 import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { roomsApi } from '@/lib/supabase';
+import { ROOMS_UPDATED_EVENT } from '@/lib/events';
 
 interface HeaderProps {
   onFilterChange: (filters: {
@@ -129,6 +131,40 @@ If you have questions about this Privacy Policy, please contact us through the c
     priceRange: 'all',
   });
 
+  // The Area filter is built from real room locations, so any new location a
+  // landlord or sourcer types in the room form appears here automatically.
+  const [areas, setAreas] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAreas = () => {
+      roomsApi.getRooms().then(({ data }) => {
+        if (cancelled) return;
+        const seen = new Map<string, string>();
+        (data || []).forEach((room) => {
+          const location = (room.location || '').replace(/\s+/g, ' ').trim();
+          if (!location) return;
+          const area = location
+            .split(',')[0]
+            .replace(/\([^)]*\)/g, '')
+            .replace(/\s+area$/i, '')
+            .trim();
+          if (!area) return;
+          const key = area.toLowerCase();
+          if (!seen.has(key)) seen.set(key, area);
+        });
+        setAreas(Array.from(seen.values()).sort((a, b) => a.localeCompare(b)));
+      });
+    };
+
+    loadAreas();
+    window.addEventListener(ROOMS_UPDATED_EVENT, loadAreas);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(ROOMS_UPDATED_EVENT, loadAreas);
+    };
+  }, []);
+
   // Check if current user is admin
   const isAdmin = () => {
     return user?.type === 'admin';
@@ -175,7 +211,7 @@ If you have questions about this Privacy Policy, please contact us through the c
               {/* Filters section */}
               <div className="p-4">
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">Filter Rooms</h2>
-                <FilterTabs filters={filters} onFilterChange={handleFilterChange} />
+                <FilterTabs filters={filters} onFilterChange={handleFilterChange} areas={areas} />
               </div>
               {/* Support section */}
               <div className="px-4 pb-4">

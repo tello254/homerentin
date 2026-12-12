@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import PropertyLink from '@/components/PropertyLink';
+import SourceLink from '@/components/SourceLink';
 import type { Room } from '@/lib/supabase';
 
 interface RoomModalProps {
@@ -73,9 +74,8 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
       setShowAuthPrompt(true);
       return;
     }
-    // Use the room's landlord phone if available, otherwise fallback
-    const phone = room.landlord_phone || '+254703209997';
-    window.location.href = `tel:${phone}`;
+    // Tenants are connected to HomeRentin, not directly to the landlord.
+    window.location.href = 'tel:+254703209997';
   };
 
   const handleWhatsApp = () => {
@@ -84,7 +84,7 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
       setShowAuthPrompt(true);
       return;
     }
-    const message = `Hi There!!, i am interested in the house id \"${room.room_id}\" please can you help me acquire it?`;
+    const message = `Hi There!!, i am interested in the house id "${room.room_id}" please can you help me acquire it?`;
     window.open(`https://wa.me/254182544098?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -92,10 +92,10 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
     <Dialog open={showAuthPrompt} onOpenChange={setShowAuthPrompt}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-center text-xl">Sign in to contact landlords</DialogTitle>
+          <DialogTitle className="text-center text-xl">Sign in to contact HomeRentin</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-gray-600 text-center">
-          Browsing is free! Create a free account or log in to call or WhatsApp landlords about this room.
+          Browsing is free! Create a free account or log in to call or WhatsApp HomeRentin about this room.
         </p>
         <div className="flex gap-2 mt-2">
           <Button asChild variant="outline" className="flex-1">
@@ -256,7 +256,12 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
               Sourced listing · arranged by HomeRentin
             </p>
           )}
-          {room.property_id && <PropertyLink propertyId={room.property_id} className="mb-3" />}
+          {room.listing_source === 'hustler' && (
+            <SourceLink userPhone={room.user_phone} className="mb-3" />
+          )}
+          {room.property_id && room.listing_source !== 'hustler' && (
+            <PropertyLink propertyId={room.property_id} className="mb-3" />
+          )}
           
           <div className="flex justify-between items-center text-sm text-gray-500 mb-4">
             <div className="flex items-center gap-1">

@@ -7,6 +7,7 @@ import { Phone, Lock, Eye, EyeOff, ArrowLeft, User } from 'lucide-react';
 import { useAuth } from '@/hooks/useSupabase';
 import AdminVerificationModal, { AdminWelcomeModal } from './AdminVerificationModal';
 import { userApi } from '@/lib/supabase';
+import { validateUsername } from '@/lib/username';
 
 interface AuthPageProps {
   onLogin: (user?: any) => void;
@@ -173,8 +174,15 @@ const AuthPage = ({ onLogin }: AuthPageProps) => {
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
     setError(null);
+
+    const usernameError = validateUsername(signupUsername);
+    if (usernameError) {
+      setError(usernameError);
+      return;
+    }
+
+    setIsLoading(true);
     
     try {
       const result = await signUp(normalizeUsername(signupUsername), normalizePhone(signupPhone), signupPassword);
@@ -400,12 +408,17 @@ const AuthPage = ({ onLogin }: AuthPageProps) => {
         <Input
           id="signupUsername"
           type="text"
-          placeholder="Enter your username"
+          placeholder="Letters or emojis, no numbers"
           value={signupUsername}
           onChange={(e) => setSignupUsername(e.target.value)}
           required
+          maxLength={30}
+          autoCapitalize="none"
           className="text-base"
         />
+        <p className="text-xs text-gray-500">
+          This becomes your public page link, e.g. /u/yourname. Numbers are not allowed.
+        </p>
       </div>
       
       <div className="space-y-2">

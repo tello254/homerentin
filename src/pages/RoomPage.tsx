@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { MapPin, Phone, MessageCircle, Building2 } from 'lucide-react';
 import { roomsApi, propertiesApi, type Room, type Property } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
+import SourceLink from '@/components/SourceLink';
+import RoomImage from '@/components/RoomImage';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 
@@ -12,7 +14,7 @@ const RoomPage = () => {
   const [property, setProperty] = useState<Property | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
-  // Guests can browse the listing, but must sign in to contact the landlord
+  // Guests can browse the listing, but must sign in to contact HomeRentin
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
 
@@ -48,7 +50,7 @@ const RoomPage = () => {
       ? 'Room not found | HomeRentin'
       : 'Room listing | HomeRentin';
   const description = room
-    ? `${room.room_type} in ${room.location || 'Kisii'} for KES ${room.price.toLocaleString()}. ${room.distance_from_campus ? `${room.distance_from_campus} from campus. ` : ''}${room.additional_info || 'View photos and contact the landlord on HomeRentin.'}`.slice(0, 160)
+    ? `${room.room_type} in ${room.location || 'Kisii'} for KES ${room.price.toLocaleString()}. ${room.distance_from_campus ? `${room.distance_from_campus} from campus. ` : ''}${room.additional_info || 'View photos and arrange a viewing through HomeRentin.'}`.slice(0, 160)
     : 'This HomeRentin listing could not be found.';
   const image = room?.images?.find((src) => src.startsWith('http')) ;
 
@@ -101,8 +103,8 @@ const RoomPage = () => {
       setShowAuthPrompt(true);
       return;
     }
-    const phone = room?.landlord_phone || '+254703209997';
-    window.location.href = `tel:${phone}`;
+    // Tenants are connected to HomeRentin, not directly to the landlord.
+    window.location.href = 'tel:+254703209997';
   };
 
   const openWhatsApp = () => {
@@ -133,10 +135,11 @@ const RoomPage = () => {
         )}
         {room && (
           <article>
-            <img
-              src={room.images?.[0] || '/placeholder.svg'}
+            <RoomImage
+              src={room.images?.[0] || null}
               alt={room.title}
-              className="w-full aspect-[4/3] object-cover rounded-xl bg-gray-100 mb-4"
+              containerClassName="mb-4 aspect-[4/3] w-full rounded-xl"
+              eager
             />
             <p className="text-sm text-gray-500 mb-1">ID {room.room_id}</p>
             {room.listing_source === 'hustler' && (
@@ -159,7 +162,10 @@ const RoomPage = () => {
             {room.additional_info && (
               <p className="text-gray-700 mt-4 leading-relaxed">{room.additional_info}</p>
             )}
-            {property && (
+            {room.listing_source === 'hustler' && (
+              <SourceLink userPhone={room.user_phone} className="mt-4" />
+            )}
+            {property && room.listing_source !== 'hustler' && (
               <Link
                 to={`/property/${encodeURIComponent(property.public_slug)}`}
                 className="mt-4 flex items-center gap-3 rounded-xl border border-kisu-green/20 bg-white p-3 shadow-sm hover:bg-green-50/50"
@@ -198,14 +204,14 @@ const RoomPage = () => {
           </article>
         )}
       </main>
-      {/* Sign-in prompt shown when guests try to contact a landlord */}
+      {/* Sign-in prompt shown when guests try to contact HomeRentin */}
       <Dialog open={showAuthPrompt} onOpenChange={setShowAuthPrompt}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-center text-xl">Sign in to contact landlords</DialogTitle>
+            <DialogTitle className="text-center text-xl">Sign in to contact HomeRentin</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-gray-600 text-center">
-            Browsing is free! Create a free account or log in to call or WhatsApp landlords about this room.
+            Browsing is free! Create a free account or log in to call or WhatsApp HomeRentin about this room.
           </p>
           <div className="flex gap-2 mt-2">
             <Button asChild variant="outline" className="flex-1">

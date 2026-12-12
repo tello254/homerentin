@@ -174,41 +174,37 @@ const RoomListings = ({ filters, searchQuery = '', onBookmark, customRooms, book
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
 
-  // Use custom rooms if provided, otherwise use Supabase data
-  let rooms: Room[] = [];
-  let loading = false;
-  let error: string | null = null;
+  // Use custom rooms if provided, otherwise use Supabase data. The hook is
+  // always called, but disabled when a custom list is supplied so we do not
+  // refetch rooms for bookmarks or admin views.
+  const supabaseData = useRooms(
+    {
+      roomType: filters.roomType !== 'all' ? filters.roomType : undefined,
+      priceRange: filters.priceRange !== 'all' ? filters.priceRange : undefined,
+      area: filters.area !== 'all' ? filters.area : undefined,
+      // Only vacant rooms are shown publicly; landlords hide occupied rooms
+      // by marking them occupied in the Manager dashboard.
+      status: 'vacant',
+    },
+    !customRooms
+  );
 
-  if (customRooms) {
-    // Use custom rooms (for bookmarks or admin)
-    rooms = customRooms;
-  } else {
-    // Use Supabase data only, filter to only verified rooms for user view
-    try {
-      const supabaseData = useRooms({
-        roomType: filters.roomType !== 'all' ? filters.roomType : undefined,
-        priceRange: filters.priceRange !== 'all' ? filters.priceRange : undefined,
-        area: filters.area !== 'all' ? filters.area : undefined,
-        // Only vacant rooms are shown publicly; landlords hide occupied rooms
-        // by marking them occupied in the Manager dashboard.
-        status: 'vacant'
-      });
-      rooms = (supabaseData.rooms || []).filter(room => room.verification && room.status === 'vacant');
-      loading = supabaseData.loading;
-      error = supabaseData.error;
-    } catch (err) {
-      rooms = [];
-      error = 'Failed to fetch rooms';
-    }
-    }
+  const rooms: Room[] = customRooms
+    ? customRooms
+    : (supabaseData.rooms || []).filter((room) => room.verification && room.status === 'vacant');
+  const loading = customRooms ? false : supabaseData.loading;
+  const error = customRooms ? null : supabaseData.error;
 
   // Sort rooms by position
   const sortedRooms = [...rooms].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 
-  // Filter rooms by search query (title search)
-  const filteredRooms = searchQuery.trim() 
-    ? sortedRooms.filter(room => 
-        room.title.toLowerCase().includes(searchQuery.toLowerCase())
+  // Search by title or by the room ID shown on each card.
+  const query = searchQuery.trim().toLowerCase();
+  const filteredRooms = query
+    ? sortedRooms.filter(
+        (room) =>
+          room.title.toLowerCase().includes(query) ||
+          (room.room_id || '').toLowerCase().includes(query)
       )
     : sortedRooms;
 
@@ -271,7 +267,9 @@ const RoomListings = ({ filters, searchQuery = '', onBookmark, customRooms, book
       <div className="flex flex-col items-center justify-center py-12 px-4">
         <div className="text-gray-400 text-6xl mb-4">🔍</div>
         <h3 className="text-lg font-medium text-gray-900 mb-2">No rooms found</h3>
-        <p className="text-gray-500 mb-4">No rooms match your search for "{searchQuery}"</p>
+        <p className="text-gray-500 mb-4">
+          No rooms match "{searchQuery}". Try a room title or the room ID on the listing.
+        </p>
       </div>
     );
   }

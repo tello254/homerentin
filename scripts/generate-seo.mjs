@@ -37,7 +37,7 @@ function safeSlug(slug) {
 
 async function fetchVerifiedRooms() {
   const query = new URLSearchParams({
-    select: 'room_id,title,price,location,room_type,status,additional_info,images,updated_at,verification',
+    select: 'room_id,title,price,location,room_type,status,additional_info,images,updated_at,verification,property_id',
     verification: 'eq.true',
     // Only vacant rooms are publicly listed; occupied/maintenance rooms are hidden.
     status: 'eq.vacant',
@@ -66,7 +66,7 @@ try {
 
 async function fetchVerifiedProperties() {
   const query = new URLSearchParams({
-    select: 'public_slug,name,location,description,rules,shared_images,updated_at',
+    select: 'id,public_slug,name,location,description,rules,shared_images,updated_at',
     verification: 'eq.true',
     order: 'updated_at.desc',
   });
@@ -84,7 +84,15 @@ async function fetchVerifiedProperties() {
 let properties = [];
 try {
   properties = await fetchVerifiedProperties();
-  console.log(`✓ Loaded ${properties.length} verified properties for the sitemap`);
+  // A property page is only public while it has at least one verified vacant
+  // room, matching the runtime rule in PropertyPage.
+  const propertiesWithRooms = new Set(
+    rooms.map((room) => room.property_id).filter(Boolean)
+  );
+  properties = properties.filter((property) => propertiesWithRooms.has(property.id));
+  console.log(
+    `✓ Loaded ${properties.length} verified properties with active rooms for the sitemap`
+  );
 } catch (error) {
   console.warn(`! Could not load properties for the sitemap: ${error.message}`);
 }
@@ -150,7 +158,7 @@ if (existsSync(shellPath)) {
     const location = room.location || 'Kisii';
     const price = Number(room.price || 0).toLocaleString('en-KE');
     const title = `${room.title} — KES ${price} | HomeRentin`;
-    const description = `${room.room_type || 'Room'} in ${location} for KES ${price}. ${room.additional_info || 'View photos and contact the landlord on HomeRentin.'}`.slice(0, 160);
+    const description = `${room.room_type || 'Room'} in ${location} for KES ${price}. ${room.additional_info || 'View photos and arrange a viewing through HomeRentin.'}`.slice(0, 160);
     const pageUrl = `${baseUrl}/room/${code}`;
     const image = Array.isArray(room.images) && String(room.images[0] || '').startsWith('http')
       ? room.images[0]
@@ -193,6 +201,12 @@ if (existsSync(shellPath)) {
       .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${escapeHtml(image)}$2`)
       .replace(/<div id="root">[\s\S]*?<\/div>/, `<div id="root">${snapshot}</div>`);
 
+    if (!image.endsWith('/og-banner.png')) {
+      html = html.replace(
+        '</head>',
+        `<link rel="preload" as="image" href="${escapeHtml(image)}" fetchpriority="high" />\n  </head>`
+      );
+    }
     if (!html.includes('id="room-jsonld"')) {
       html = html.replace('</head>', `<script id="room-jsonld" type="application/ld+json">${jsonLd}</script>\n  </head>`);
     }
@@ -248,6 +262,12 @@ if (existsSync(shellPath)) {
       .replace(/(<meta name="twitter:image" content=")[^"]*(")/, `$1${escapeHtml(image)}$2`)
       .replace(/<div id="root">[\s\S]*?<\/div>/, `<div id="root">${snapshot}</div>`);
 
+    if (!image.endsWith('/og-banner.png')) {
+      html = html.replace(
+        '</head>',
+        `<link rel="preload" as="image" href="${escapeHtml(image)}" fetchpriority="high" />\n  </head>`
+      );
+    }
     if (!html.includes('id="property-jsonld"')) {
       html = html.replace('</head>', `<script id="property-jsonld" type="application/ld+json">${jsonLd}</script>\n  </head>`);
     }

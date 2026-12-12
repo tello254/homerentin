@@ -70,7 +70,7 @@ const RoomCard = ({ room, onClick, onBookmark, onImageClick, isBookmarked, showB
       setShowAuthPrompt(true);
       return;
     }
-    const message = `Hi There!!, i am interested in the house id \"${room.room_id}\" please can you help me acquire it?`;
+    const message = `Hi There!!, i am interested in the house id "${room.room_id}" please can you help me acquire it?`;
     window.open(`https://wa.me/254182544098?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -164,7 +164,9 @@ const RoomCard = ({ room, onClick, onBookmark, onImageClick, isBookmarked, showB
         </div>
         <div className="absolute top-2 right-2">
           <Badge className={`text-xs px-2 py-1 ${getStatusColor(room.status)}`}>
-            {room.status.charAt(0).toUpperCase() + room.status.slice(1)}
+            {room.status === 'vacant'
+              ? 'Unoccupied'
+              : room.status.charAt(0).toUpperCase() + room.status.slice(1)}
           </Badge>
         </div>
       </div>
@@ -257,14 +259,14 @@ const RoomCard = ({ room, onClick, onBookmark, onImageClick, isBookmarked, showB
         </div>
       </div>
 
-      {/* Sign-in prompt shown when guests try to contact a landlord */}
+      {/* Sign-in prompt shown when guests try to contact HomeRentin */}
       <Dialog open={showAuthPrompt} onOpenChange={setShowAuthPrompt}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-center text-xl">Sign in to contact landlords</DialogTitle>
+            <DialogTitle className="text-center text-xl">Sign in to contact HomeRentin</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-gray-600 text-center">
-            Browsing is free! Create a free account or log in to call or WhatsApp landlords about this room.
+            Browsing is free! Create a free account or log in to call or WhatsApp HomeRentin about this room.
           </p>
           <div className="flex gap-2 mt-2">
             <Button asChild variant="outline" className="flex-1">

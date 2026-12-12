@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { compressImage } from './imageCompression'
+import { validateUsername } from './username'
 
 // Direct Supabase configuration - no environment variables needed
 const supabaseUrl = 'https://cmeqhzuagqjqamgmbutx.supabase.co'
@@ -258,6 +259,18 @@ export const propertiesApi = {
     return { data: data as Property | null, error }
   },
 
+  // Loads the public property page and its rooms in one round trip so the
+  // hero image can start downloading as soon as the first response arrives.
+  async getPropertyPage(slug: string) {
+    const { data, error } = await supabase
+      .from('properties')
+      .select('*, rooms(*)')
+      .eq('public_slug', slug)
+      .eq('verification', true)
+      .maybeSingle()
+    return { data: data as (Property & { rooms?: Room[] }) | null, error }
+  },
+
   async getPropertyById(id: string) {
     const { data, error } = await supabase
       .from('properties')
@@ -461,6 +474,9 @@ export const storageApi = {
 export const authApi = {
   // Sign up user
   async signUp(username: string, phone: string, password: string, email?: string) {
+    const usernameError = validateUsername(username)
+    if (usernameError) return { data: null, error: usernameError }
+
     const { data, error } = await supabase.rpc('create_user', {
       p_username: username,
       p_phone_number: phone,
@@ -623,6 +639,22 @@ export const userApi = {
       .select('id,username,phone_number,email')
       .eq('username', username)
       .maybeSingle();
+    return { data, error };
+  },
+
+  // Finds the account that uploaded a listing. Phones are stored in different
+  // formats (07…, +254…, with spaces), so match on the last 9 digits.
+  async getUserByPhoneKey(phone: string) {
+    const key = (phone || '').replace(/\D/g, '').slice(-9);
+    if (key.length < 9) return { data: null, error: null };
+
+    const { data, error } = await supabase
+      .from('users')
+      .select('id,username,phone_number')
+      .ilike('phone_number', `%${key}`)
+      .limit(1)
+      .maybeSingle();
+
     return { data, error };
   }
 } 

@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select';
 import { Trash2, Plus, Upload, X, Camera, Share2, Check } from 'lucide-react';
 import { Dialog as UIDialog, DialogContent as UIDialogContent, DialogHeader as UIDialogHeader, DialogTitle as UIDialogTitle } from '@/components/ui/dialog';
 import { useRooms } from '@/hooks/useSupabase';
+import { notifyRoomsUpdated } from '@/lib/events';
 
 interface RoomEditModalProps {
   room: Room | null;
@@ -306,6 +307,7 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
         }
         console.log('Room updated successfully:', data);
       }
+      notifyRoomsUpdated();
       onSave(roomData);
     } catch (err: any) {
       console.error('Room save error:', err);

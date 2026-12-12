@@ -13,6 +13,8 @@ interface FilterTabsProps {
     area: string;
     priceRange: string;
   }) => void;
+  /** Areas discovered from room locations. New locations appear automatically. */
+  areas?: string[];
 }
 
 // Bounds of the price bar (KES)
@@ -21,10 +23,17 @@ const MAX_PRICE = 50000;
 const PRICE_STEP = 500;
 const DEFAULT_RANGE: [number, number] = [2000, 10000];
 
-const FilterTabs = ({ filters, onFilterChange }: FilterTabsProps) => {
+const FilterTabs = ({ filters, onFilterChange, areas = [] }: FilterTabsProps) => {
 
   const roomTypes = ['All', 'Bedsitter', 'Single', 'Apartment'];
-  const areas = ['All', 'Jogoo', 'Mwembe', 'Town', 'Campus'];
+  // Keep this list open-ended: it comes from the locations people type in the
+  // room form, so a brand-new area shows up without a code change.
+  const areaOptions = [
+    'All',
+    ...areas
+      .map((area) => area.trim())
+      .filter((area) => area && area.toLowerCase() !== 'all'),
+  ];
 
   const priceMode: 'all' | 'range' = filters.priceRange !== 'all' ? 'range' : 'all';
 
@@ -89,11 +98,11 @@ const FilterTabs = ({ filters, onFilterChange }: FilterTabsProps) => {
       <div>
         <h3 className="text-sm font-semibold mb-3 text-gray-700">Area</h3>
         <div className="flex flex-wrap gap-2">
-          {areas.map((area) => (
+          {areaOptions.map((area) => (
             <button
               key={area}
               onClick={() => updateFilter('area', area)}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+              className={`px-4 py-2 rounded-full text-sm font-medium capitalize transition-colors ${
                 filters.area === area.toLowerCase() || (area === 'All' && filters.area === 'all')
                   ? 'bg-kisu-green text-white'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'

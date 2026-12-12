@@ -6,17 +6,27 @@ import type { User as SupabaseUser } from '@supabase/supabase-js'
 const normalizeUsername = (u: string) => u.trim().toLowerCase();
 const normalizePhone = (p: string) => p.trim();
 
-export const useRooms = (filters?: {
-  roomType?: string
-  area?: string
-  priceRange?: string
-  status?: string
-}) => {
+export const useRooms = (
+  filters?: {
+    roomType?: string
+    area?: string
+    priceRange?: string
+    status?: string
+  },
+  // Lets callers that already have their own room list (bookmarks, admin)
+  // skip the network request without calling the hook conditionally.
+  enabled = true
+) => {
   const [rooms, setRooms] = useState<Room[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
   const [error, setError] = useState<string | null>(null)
 
   const fetchRooms = async () => {
+    if (!enabled) {
+      setLoading(false)
+      return
+    }
+
     try {
       setLoading(true)
       const { data, error } = await roomsApi.getRooms(filters)
@@ -31,7 +41,7 @@ export const useRooms = (filters?: {
 
   useEffect(() => {
     fetchRooms()
-  }, [filters?.roomType, filters?.area, filters?.priceRange, filters?.status])
+  }, [filters?.roomType, filters?.area, filters?.priceRange, filters?.status, enabled])
 
   return { rooms, loading, error, refetch: fetchRooms }
 }
@@ -52,7 +62,7 @@ export const useAuth = () => {
   const signUp = async (username: string, phone: string, password: string, email?: string) => {
     try {
       const { data, error } = await authApi.signUp(normalizeUsername(username), normalizePhone(phone), password, email)
-      if (error) throw new Error(error.message || 'Sign up failed')
+      if (error) throw new Error(typeof error === 'string' ? error : error.message || 'Sign up failed')
       
       // If signup successful, automatically sign in
       if (data?.success) {

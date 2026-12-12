@@ -199,7 +199,7 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                 <Input
                   type="text"
-                  placeholder="Search room titles..."
+                  placeholder="Search by room title or room ID..."
                   value={searchQuery}
                   onChange={handleSearchInputChange}
                   className="pl-10"
