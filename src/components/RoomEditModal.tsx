@@ -60,6 +60,11 @@ const defaultRoom: RoomForm = {
 const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifiedToggle, userMode, userPhone, propertyId, listingSource }: RoomEditModalProps) => {
   const [form, setForm] = useState<RoomForm>({ ...defaultRoom, user_phone: userPhone || '' });
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number
+    total: number
+    phase: 'preparing' | 'uploading'
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Camera capture state
@@ -96,23 +101,41 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
-    if ((form.images || []).length >= 10) {
+    if (selectedFiles.length === 0) return;
+
+    const currentImages = form.images || [];
+    const remaining = Math.max(0, 10 - currentImages.length);
+    if (remaining === 0) {
       setError('You can upload up to 10 photos per room.');
       return;
     }
+
+    const files = selectedFiles.slice(0, remaining);
     setUploading(true);
-    setError(null);
+    setError(
+      selectedFiles.length > remaining
+        ? `Only ${remaining} more photo${remaining === 1 ? '' : 's'} can be added to this room.`
+        : null
+    );
+    setUploadProgress({ done: 0, total: files.length, phase: 'preparing' });
+
     try {
-      const { url, error } = await storageApi.uploadImage(file);
-      if (error) throw error;
-      setForm((prev) => ({ ...prev, images: [...(prev.images || []), url] }));
-    } catch (err) {
-      setError('Failed to upload image');
+      const { urls, errors } = await storageApi.uploadImages(files, setUploadProgress);
+      if (urls.length > 0) {
+        setForm((prev) => ({ ...prev, images: [...(prev.images || []), ...urls] }));
+      }
+      if (errors.length > 0) {
+        setError(
+          `${errors.length} photo${errors.length === 1 ? '' : 's'} failed to upload. Please try again.`
+        );
+      }
+    } catch {
+      setError('Failed to upload images');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -138,16 +161,20 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
     }
     setUploading(true);
     setError(null);
+    setUploadProgress({ done: 0, total: 1, phase: 'preparing' });
     try {
-      const { url, error } = await storageApi.uploadImage(cameraFile);
-      if (error) throw error;
-      setForm((prev) => ({ ...prev, images: [...(prev.images || []), url] }));
+      const { urls, errors } = await storageApi.uploadImages([cameraFile], setUploadProgress);
+      if (urls.length === 0) {
+        throw errors[0] || new Error('Upload failed');
+      }
+      setForm((prev) => ({ ...prev, images: [...(prev.images || []), urls[0]] }));
       setCameraPreview(null);
       setCameraFile(null);
     } catch (err) {
       setError('Failed to save camera image');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -479,13 +506,22 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
                 <input 
                   type="file" 
                   accept="image/*" 
+                  multiple
                   onChange={handleImageUpload} 
                   className="hidden" 
-                  aria-label="Upload image"
+                  aria-label="Upload images"
                 />
               </label>
             </div>
-            {uploading && <div className="text-blue-600 text-xs">Uploading...</div>}
+            {uploading && (
+              <div className="text-blue-600 text-xs">
+                {uploadProgress
+                  ? uploadProgress.phase === 'preparing'
+                    ? `Preparing ${uploadProgress.done}/${uploadProgress.total}…`
+                    : `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                  : 'Preparing photos…'}
+              </div>
+            )}
             {error && <div className="text-red-600 text-xs">{error}</div>}
             {exportMode && (
               <div className="mt-4 flex gap-2">

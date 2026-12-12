@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { compressImage } from './imageCompression'
 
 // Direct Supabase configuration - no environment variables needed
 const supabaseUrl = 'https://cmeqhzuagqjqamgmbutx.supabase.co'
@@ -378,6 +379,66 @@ export const storageApi = {
       .getPublicUrl(fileNameWithExt)
 
     return { url: publicUrl, error: null }
+  },
+
+  // Upload several gallery photos at once. Images are downsized one at a time
+  // (to avoid phone memory spikes) and then uploaded in parallel.
+  async uploadImages(
+    files: File[],
+    onProgress?: (progress: {
+      done: number
+      total: number
+      phase: 'preparing' | 'uploading'
+    }) => void
+  ): Promise<{ urls: string[]; errors: unknown[] }> {
+    if (files.length === 0) {
+      return { urls: [], errors: [] }
+    }
+
+    const prepared: File[] = []
+    for (let index = 0; index < files.length; index++) {
+      prepared.push(await compressImage(files[index]))
+      onProgress?.({ done: index + 1, total: files.length, phase: 'preparing' })
+    }
+
+    let completed = 0
+    const results = await Promise.allSettled(
+      prepared.map(async (file, index) => {
+        const ext =
+          (file.name.split('.').pop() || 'jpg')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '') || 'jpg'
+        const fileName = `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}.${ext}`
+
+        const { error } = await supabase.storage
+          .from('images')
+          .upload(fileName, file, {
+            cacheControl: '3600',
+            upsert: false,
+          })
+        if (error) throw error
+
+        completed += 1
+        onProgress?.({ done: completed, total: files.length, phase: 'uploading' })
+
+        const { data: { publicUrl } } = supabase.storage
+          .from('images')
+          .getPublicUrl(fileName)
+        return publicUrl
+      })
+    )
+
+    const urls: string[] = []
+    const errors: unknown[] = []
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        urls.push(result.value)
+      } else {
+        errors.push(result.reason)
+      }
+    })
+
+    return { urls, errors }
   },
 
   // Delete image from storage

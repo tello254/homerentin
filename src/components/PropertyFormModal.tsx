@@ -25,6 +25,11 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
   const [rules, setRules] = useState('');
   const [images, setImages] = useState<PropertyImage[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    done: number;
+    total: number;
+    phase: 'preparing' | 'uploading';
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -41,28 +46,40 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
   }, [isOpen, property]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
-    if (images.length >= MAX_SHARED_IMAGES) {
+    if (selectedFiles.length === 0) return;
+
+    const remaining = Math.max(0, MAX_SHARED_IMAGES - images.length);
+    if (remaining === 0) {
       setError(`You can upload up to ${MAX_SHARED_IMAGES} shared property photos.`);
       return;
     }
 
+    const files = selectedFiles.slice(0, remaining);
     setUploading(true);
-    setError(null);
+    setError(
+      selectedFiles.length > remaining
+        ? `Only ${remaining} more shared photo${remaining === 1 ? '' : 's'} can be added.`
+        : null
+    );
+    setUploadProgress({ done: 0, total: files.length, phase: 'preparing' });
+
     try {
-      const ext = file.name.split('.').pop() || 'jpg';
-      const { url, error: uploadError } = await storageApi.uploadImage(
-        file,
-        `property-${Date.now()}.${ext}`
-      );
-      if (uploadError) throw uploadError;
-      setImages((prev) => [...prev, { url, caption: '' }]);
+      const { urls, errors } = await storageApi.uploadImages(files, setUploadProgress);
+      if (urls.length > 0) {
+        setImages((prev) => [...prev, ...urls.map((url) => ({ url, caption: '' }))]);
+      }
+      if (errors.length > 0) {
+        setError(
+          `${errors.length} photo${errors.length === 1 ? '' : 's'} failed to upload. Please try again.`
+        );
+      }
     } catch {
-      setError('Failed to upload the photo. Please try again.');
+      setError('Failed to upload the photos. Please try again.');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -246,6 +263,7 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              multiple
               onChange={handleUpload}
               className="hidden"
             />
@@ -257,8 +275,17 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
               className="w-full"
             >
               {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
-              {uploading ? 'Uploading…' : 'Add shared photo'}
+              {uploading
+                ? uploadProgress
+                  ? uploadProgress.phase === 'preparing'
+                    ? `Preparing ${uploadProgress.done}/${uploadProgress.total}…`
+                    : `Uploading ${uploadProgress.done}/${uploadProgress.total}…`
+                  : 'Preparing photos…'
+                : 'Add shared photos'}
             </Button>
+            <p className="mt-1 text-center text-[11px] text-gray-500">
+              Select several photos at once from your gallery.
+            </p>
           </div>
 
           <div className="flex justify-end gap-2 border-t pt-3">
