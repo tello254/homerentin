@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   BadgeCheck,
   Building2,
   CheckCircle2,
@@ -48,7 +49,21 @@ const statusLabels: Record<string, string> = {
 
 const phoneKey = (value: string) => (value || '').replace(/\D/g, '').slice(-9);
 
+type ManagerRole = 'sourcer' | 'owner';
+
+const managerRoleKey = (phone: string) => `homerentin-manager-role:${phoneKey(phone)}`;
+
+const readManagerRole = (phone: string): ManagerRole | null => {
+  try {
+    const saved = localStorage.getItem(managerRoleKey(phone));
+    return saved === 'sourcer' || saved === 'owner' ? saved : null;
+  } catch {
+    return null;
+  }
+};
+
 const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) => {
+  const [role, setRole] = useState<ManagerRole | null>(() => readManagerRole(userPhone));
   const [rooms, setRooms] = useState<Room[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,11 +75,8 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
 
   // Add-room flow
-  const [addChoiceOpen, setAddChoiceOpen] = useState(false);
-  const [propertyChoiceOpen, setPropertyChoiceOpen] = useState(false);
   const [commissionOpen, setCommissionOpen] = useState(false);
   const [standaloneRoomOpen, setStandaloneRoomOpen] = useState(false);
-  const [standaloneSource, setStandaloneSource] = useState<'landlord' | 'hustler'>('landlord');
   const [propertyRoomFormId, setPropertyRoomFormId] = useState<string | null>(null);
 
   // Attach existing room to a property
@@ -73,6 +85,26 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+
+  const chooseRole = (nextRole: ManagerRole) => {
+    try {
+      localStorage.setItem(managerRoleKey(userPhone), nextRole);
+    } catch {
+      // Private browsing can block storage; the session still works in memory.
+    }
+    setRole(nextRole);
+    // Close any owner-only workspace that may be open when switching views.
+    setSelectedProperty(null);
+    setPropertyFormOpen(false);
+    setEditingProperty(null);
+    setAttachOpen(false);
+    setPropertyRoomFormId(null);
+    setStandaloneRoomOpen(false);
+    setCommissionOpen(false);
+    setEditingRoom(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    toast.success(nextRole === 'sourcer' ? 'Sourcer view ready.' : 'Property manager view ready.');
+  };
 
   const fetchData = useCallback(async () => {
     if (!userPhone || userPhone.trim() === '') {
@@ -114,20 +146,47 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
     fetchData();
   }, [fetchData]);
 
-  const standaloneRooms = useMemo(() => rooms.filter((room) => !room.property_id), [rooms]);
-  const hustlerRooms = useMemo(
+  const sourcedRooms = useMemo(
     () => rooms.filter((room) => room.listing_source === 'hustler'),
     [rooms]
   );
 
+  const ownerRooms = useMemo(
+    () => rooms.filter((room) => room.listing_source !== 'hustler'),
+    [rooms]
+  );
+
+  const standaloneRooms = useMemo(
+    () => ownerRooms.filter((room) => !room.property_id),
+    [ownerRooms]
+  );
+
+  const isSourcer = role === 'sourcer';
+
   const counts = useMemo(() => {
-    const live = rooms.filter((room) => room.verification && room.status === 'vacant').length;
-    const occupied = rooms.filter((room) => room.status === 'occupied').length;
-    const pending =
-      rooms.filter((room) => !room.verification).length +
-      properties.filter((property) => !property.verification || property.pending_review).length;
-    return { properties: properties.length, live, occupied, pending };
-  }, [rooms, properties]);
+    if (isSourcer) {
+      return {
+        properties: 0,
+        live: sourcedRooms.filter((room) => room.verification && room.status === 'vacant').length,
+        occupied: sourcedRooms.filter((room) => room.status !== 'vacant').length,
+        pending: sourcedRooms.filter((room) => !room.verification).length,
+        totalRooms: sourcedRooms.length,
+      };
+    }
+
+    const pendingRooms = ownerRooms.filter((room) => !room.verification).length;
+    const pendingProperties = properties.filter(
+      (property) => !property.verification || property.pending_review
+    ).length;
+
+    return {
+      properties: properties.length,
+      live: ownerRooms.filter((room) => room.verification && room.status === 'vacant').length,
+      occupied: ownerRooms.filter((room) => room.status === 'occupied').length,
+      pending: pendingRooms + pendingProperties,
+      totalRooms: ownerRooms.length,
+    };
+  }, [isSourcer, sourcedRooms, ownerRooms, properties]);
 
   const selectedPropertyRooms = useMemo(
     () => (selectedProperty ? rooms.filter((room) => room.property_id === selectedProperty.id) : []),
@@ -229,7 +288,8 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
     }
   };
 
-  const renderRoomCard = (room: Room) => {    const isUpdating = updatingId === room.id;
+  const renderRoomCard = (room: Room) => {
+    const isUpdating = updatingId === room.id;
     const isDeleting = deletingId === room.id;
     const isLive = room.verification && room.status === 'vacant';
 
@@ -348,29 +408,130 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
     );
   };
 
+  if (!role) {
+    return (
+      <div className="min-h-screen bg-gray-50 pb-28">
+        <div className="bg-kisu-green px-4 pb-16 pt-8 text-white">
+          <div className="mx-auto max-w-3xl">
+            <div className="flex items-center gap-2 text-sm font-medium text-white/80">
+              <UserCog className="h-4 w-4" />
+              Welcome to the HomeRentin Manager
+            </div>
+            <h1 className="mt-3 max-w-xl text-3xl font-bold leading-tight sm:text-4xl">
+              Did you know you can earn with us?
+            </h1>
+            <p className="mt-2 max-w-lg text-sm text-white/85 sm:text-base">
+              Choose how you want to use HomeRentin. This keeps your workspace organized — and you
+              can switch anytime.
+            </p>
+          </div>
+        </div>
+
+        <div className="mx-auto -mt-10 max-w-3xl space-y-3 px-4">
+          <button
+            type="button"
+            onClick={() => chooseRole('sourcer')}
+            className="group flex w-full items-start gap-4 rounded-2xl border border-purple-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-purple-200 hover:bg-purple-50/40 sm:p-5"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-bold text-purple-700">
+              1
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-bold text-gray-900 sm:text-lg">
+                Continue to earn with HomeRentin rental commissions
+              </span>
+              <span className="mt-1 block text-sm text-gray-600">
+                Source rooms for landlords and earn <b>KES 50</b> when a room you listed is rented.
+                You also get your own shareable sourced-listings page.
+              </span>
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-purple-700">
+                Enter as a sourcer
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </span>
+            <span className="hidden rounded-xl bg-purple-50 p-2 text-purple-700 sm:block">
+              <Users className="h-6 w-6" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => chooseRole('owner')}
+            className="group flex w-full items-start gap-4 rounded-2xl border border-green-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-green-200 hover:bg-green-50/40 sm:p-5"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-sm font-bold text-green-700">
+              2
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-base font-bold text-gray-900 sm:text-lg">
+                I own or manage a property
+              </span>
+              <span className="mt-1 block text-sm text-gray-600">
+                Create a property page with shared rules and facilities, add rooms, mark vacancies,
+                and share your own property collection link.
+              </span>
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-kisu-green">
+                Enter as a property manager
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </span>
+            <span className="hidden rounded-xl bg-green-50 p-2 text-kisu-green sm:block">
+              <Building2 className="h-6 w-6" />
+            </span>
+          </button>
+
+          <p className="px-2 pt-1 text-center text-xs text-gray-500">
+            Your choice is saved on this device. You can switch roles from your dashboard header.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 pb-28">
       <div className="bg-kisu-green px-4 pb-14 pt-5 text-white">
         <div className="mx-auto max-w-3xl">
-          <div className="flex items-center gap-2 text-sm font-medium text-white/80">
-            <UserCog className="h-4 w-4" />
-            Landlord &amp; sourcer tools
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-white/80">
+              {isSourcer ? <Users className="h-4 w-4" /> : <Building2 className="h-4 w-4" />}
+              {isSourcer ? 'Sourcer dashboard' : 'Property manager dashboard'}
+            </div>
+            <button
+              type="button"
+              onClick={() => chooseRole(isSourcer ? 'owner' : 'sourcer')}
+              className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/10"
+            >
+              Switch to {isSourcer ? 'property manager' : 'sourcer'}
+            </button>
           </div>
-          <h1 className="mt-1 text-2xl font-bold">Manager</h1>
-          <p className="mt-1 max-w-md text-sm text-white/85">
-            Create a property page for a whole compound, or list individual rooms. You control what renters see.
+          <h1 className="mt-2 text-2xl font-bold">
+            {isSourcer ? 'Earn with HomeRentin' : 'Manage your properties'}
+          </h1>
+          <p className="mt-1 max-w-lg text-sm text-white/85">
+            {isSourcer
+              ? 'List rooms for landlords, keep your sourced listings live, and share your personal page. You earn KES 50 when a sourced room is rented.'
+              : 'Create property pages with shared rules and facilities, add rooms, and control exactly what renters see.'}
           </p>
         </div>
       </div>
 
       <div className="mx-auto -mt-10 max-w-3xl px-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            { label: 'Properties', value: counts.properties, icon: Building2 },
-            { label: 'Live rooms', value: counts.live, icon: Eye },
-            { label: 'Occupied', value: counts.occupied, icon: EyeOff },
-            { label: 'Pending', value: counts.pending, icon: Clock3 },
-          ].map((stat) => (
+          {(isSourcer
+            ? [
+                { label: 'Sourced rooms', value: counts.totalRooms, icon: Users },
+                { label: 'Live', value: counts.live, icon: Eye },
+                { label: 'Occupied / hidden', value: counts.occupied, icon: EyeOff },
+                { label: 'Pending', value: counts.pending, icon: Clock3 },
+              ]
+            : [
+                { label: 'Properties', value: counts.properties, icon: Building2 },
+                { label: 'Live rooms', value: counts.live, icon: Eye },
+                { label: 'Occupied', value: counts.occupied, icon: EyeOff },
+                { label: 'Pending', value: counts.pending, icon: Clock3 },
+              ]
+          ).map((stat) => (
             <div key={stat.label} className="rounded-2xl border border-gray-100 bg-white p-3 shadow-sm">
               <stat.icon className="h-4 w-4 text-kisu-green" />
               <p className="mt-2 text-2xl font-bold leading-none text-gray-900">{stat.value}</p>
@@ -379,7 +540,8 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           ))}
         </div>
 
-        {/* Properties */}
+        {/* Properties (property-manager view only) */}
+        {!isSourcer && (
         <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -387,7 +549,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
               <p className="text-xs text-gray-500">Shared rules and facilities, then rooms inside.</p>
             </div>
             <Button
-              onClick={() => setPropertyChoiceOpen(true)}
+              onClick={() => { setEditingProperty(null); setPropertyFormOpen(true); }}
               className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
             >
               <Plus className="mr-1 h-4 w-4" />
@@ -470,16 +632,17 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
             })}
           </div>
         </div>
+        )}
 
-        {/* Hustler share page */}
-        {username && hustlerRooms.length > 0 && (
+        {/* Sourcer commission + share page */}
+        {isSourcer && username && (
           <div className="mt-4 rounded-2xl border border-purple-100 bg-white p-4 shadow-sm">
             <div className="flex items-start gap-3">
               <div className="rounded-xl bg-purple-50 p-2 text-purple-700">
                 <Users className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold text-gray-900">My sourced listings page</h2>
+                <h2 className="font-semibold text-gray-900">Your sourced listings page</h2>
                 <p className="text-xs text-gray-500">
                   Share one link with all the rooms you sourced. It is clearly labelled as independent listings — not one compound.
                 </p>
@@ -494,111 +657,85 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                 </div>
               </div>
             </div>
+
+            <div className="mt-4 rounded-xl bg-purple-50 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-purple-700">
+                Your commission
+              </p>
+              <p className="mt-1 text-2xl font-bold text-purple-900">
+                KES 50 <span className="text-sm font-medium text-purple-700">per rented room</span>
+              </p>
+              <p className="mt-1 text-xs text-purple-800">
+                Paid to <b>{userPhone}</b> when a tenant moves in through HomeRentin.
+              </p>
+            </div>
           </div>
         )}
 
-        {/* Standalone rooms */}
+        {/* Rooms — sourced for sourcers, independent for property managers */}
         <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-gray-900">Independent rooms</h2>
-              <p className="text-xs text-gray-500">Rooms not attached to a property page.</p>
+              <h2 className="font-semibold text-gray-900">
+                {isSourcer ? 'Sourced rooms' : 'Independent rooms'}
+              </h2>
+              <p className="text-xs text-gray-500">
+                {isSourcer
+                  ? 'Rooms you listed for landlords. Mark one occupied when it is rented so it hides from renters.'
+                  : 'Rooms not attached to a property page.'}
+              </p>
             </div>
             <Button
-              onClick={() => setAddChoiceOpen(true)}
-              className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
+              variant={isSourcer ? 'default' : 'outline'}
+              onClick={() => {
+                if (isSourcer) {
+                  setCommissionOpen(true);
+                } else {
+                  setStandaloneRoomOpen(true);
+                }
+              }}
+              className={
+                isSourcer
+                  ? 'shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark'
+                  : 'shrink-0 border-gray-200 text-gray-700'
+              }
             >
               <Plus className="mr-1 h-4 w-4" />
-              Add room
+              {isSourcer ? 'Add sourced room' : 'Add standalone room'}
             </Button>
           </div>
 
           <div className="mt-3 space-y-3">
-            {!loading && standaloneRooms.length === 0 && (
+            {!loading && (isSourcer ? sourcedRooms : standaloneRooms).length === 0 && (
               <div className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
-                <Home className="mx-auto h-8 w-8 text-gray-300" />
-                <p className="mt-2 text-sm font-medium text-gray-700">No independent rooms yet</p>
-                <p className="text-xs text-gray-500">Add a room, or attach existing rooms to a property page.</p>
+                {isSourcer ? (
+                  <Users className="mx-auto h-8 w-8 text-gray-300" />
+                ) : (
+                  <Home className="mx-auto h-8 w-8 text-gray-300" />
+                )}
+                <p className="mt-2 text-sm font-medium text-gray-700">
+                  {isSourcer ? 'No sourced rooms yet' : 'No independent rooms yet'}
+                </p>
+                <p className="text-xs text-gray-500">
+                  {isSourcer
+                    ? 'Add a room you are helping a landlord fill. It will appear on your share page once approved.'
+                    : 'Add a room, or attach existing rooms to a property page.'}
+                </p>
               </div>
             )}
-            {standaloneRooms.map(renderRoomCard)}
+            {(isSourcer ? sourcedRooms : standaloneRooms).map(renderRoomCard)}
           </div>
         </div>
       </div>
 
-      {/* Add-property choice — sourcing info only on the sourcer path */}
-      <Dialog open={propertyChoiceOpen} onOpenChange={setPropertyChoiceOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add a rental property</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => {
-                setPropertyChoiceOpen(false);
-                setEditingProperty(null);
-                setPropertyFormOpen(true);
-              }}
-              className="w-full rounded-xl border border-gray-200 p-3 text-left transition-colors hover:bg-gray-50"
-            >
-              <p className="font-semibold text-gray-900">I own or manage this property</p>
-              <p className="text-xs text-gray-500">
-                Create a property page with shared rules, facilities and rooms.
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPropertyChoiceOpen(false);
-                setCommissionOpen(true);
-              }}
-              className="w-full rounded-xl border border-purple-200 bg-purple-50/50 p-3 text-left transition-colors hover:bg-purple-50"
-            >
-              <p className="font-semibold text-gray-900">I&apos;m sourcing rooms for landlords</p>
-              <p className="text-xs text-gray-500">
-                Earn KES 50 per rented room. Sourced rooms are added individually, not as a shared compound.
-              </p>
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add-room choice — commission explainer only appears on the hustler path */}
-      <Dialog open={addChoiceOpen} onOpenChange={setAddChoiceOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add a room</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => { setAddChoiceOpen(false); setStandaloneSource('landlord'); setStandaloneRoomOpen(true); }}
-              className="w-full rounded-xl border border-gray-200 p-3 text-left transition-colors hover:bg-gray-50"
-            >
-              <p className="font-semibold text-gray-900">I own this property</p>
-              <p className="text-xs text-gray-500">List a room from your own rental property.</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setAddChoiceOpen(false); setCommissionOpen(true); }}
-              className="w-full rounded-xl border border-purple-200 bg-purple-50/50 p-3 text-left transition-colors hover:bg-purple-50"
-            >
-              <p className="font-semibold text-gray-900">I&apos;m sourcing for a landlord</p>
-              <p className="text-xs text-gray-500">List a room for someone else and earn KES 50 when it is rented.</p>
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={commissionOpen} onOpenChange={setCommissionOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Earn KES 50 per rented room</DialogTitle>
+            <DialogTitle>Earn KES 50 when your sourced room is rented</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 text-sm text-gray-700">
             <p>
-              List rooms you are helping a landlord fill. When a tenant moves in through HomeRentin,
+              Add a room you are helping a landlord fill. When a tenant moves in through HomeRentin,
               we pay <b>KES 50</b> to the phone number on your account.
             </p>
             <div className="rounded-lg bg-gray-50 p-3 text-center">
@@ -612,10 +749,10 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setCommissionOpen(false)}>Cancel</Button>
             <Button
-              onClick={() => { setCommissionOpen(false); setStandaloneSource('hustler'); setStandaloneRoomOpen(true); }}
+              onClick={() => { setCommissionOpen(false); setStandaloneRoomOpen(true); }}
               className="bg-kisu-green text-white hover:bg-kisu-green-dark"
             >
-              Continue
+              Add sourced room
             </Button>
           </div>
         </DialogContent>
@@ -806,7 +943,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           hideVerifiedToggle
           userMode
           userPhone={userPhone}
-          listingSource={standaloneSource}
+          listingSource={isSourcer ? 'hustler' : 'landlord'}
         />
       )}
 
