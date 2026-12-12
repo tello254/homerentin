@@ -45,7 +45,7 @@ const PropertyPage = () => {
   usePageMeta({
     title: property ? `${property.name} — rooms in ${property.location || 'Kisii'} | HomeRentin` : 'Rental property | HomeRentin',
     description: property
-      ? `${property.name} in ${property.location || 'Kisii'}. Shared facilities, house rules and ${rooms.length} vacant room${rooms.length === 1 ? '' : 's'}. Contact HomeRentin to arrange a viewing.`
+      ? `${property.name} in ${property.location || 'Kisii'}. Shared facilities, house rules and ${rooms.length} unoccupied room${rooms.length === 1 ? '' : 's'}. Contact HomeRentin to arrange a viewing.`
       : 'View this rental property on HomeRentin.',
     path: `/property/${encodeURIComponent(slug)}`,
     image: property?.shared_images?.[0]?.url,
@@ -147,12 +147,12 @@ const PropertyPage = () => {
             <section className="mt-6">
               <h2 className="text-lg font-semibold text-gray-900">Available rooms</h2>
               <p className="mb-3 text-sm text-gray-500">
-                Only vacant rooms are shown. Occupied rooms are hidden automatically.
+                Only unoccupied rooms are shown. Occupied rooms are hidden automatically.
               </p>
 
               {rooms.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-gray-200 bg-white p-6 text-center text-sm text-gray-500">
-                  No vacant rooms at this property right now. Contact HomeRentin to ask about
+                  No unoccupied rooms at this property right now. Contact HomeRentin to ask about
                   upcoming vacancies.
                 </p>
               ) : (

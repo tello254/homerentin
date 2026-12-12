@@ -41,7 +41,7 @@ const statusStyles: Record<string, string> = {
 };
 
 const statusLabels: Record<string, string> = {
-  vacant: 'Vacant',
+  vacant: 'Unoccupied',
   occupied: 'Occupied',
   maintenance: 'Maintenance',
   pending: 'Pending',
@@ -161,6 +161,14 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
     [ownerRooms]
   );
 
+  const propertyRooms = useMemo(
+    () =>
+      ownerRooms.filter(
+        (room) => room.property_id && properties.some((property) => property.id === room.property_id)
+      ),
+    [ownerRooms, properties]
+  );
+
   const isSourcer = role === 'sourcer';
 
   const counts = useMemo(() => {
@@ -174,24 +182,38 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
       };
     }
 
-    const pendingRooms = ownerRooms.filter((room) => !room.verification).length;
+    const pendingRooms = propertyRooms.filter((room) => !room.verification).length;
     const pendingProperties = properties.filter(
       (property) => !property.verification || property.pending_review
     ).length;
 
     return {
       properties: properties.length,
-      live: ownerRooms.filter((room) => room.verification && room.status === 'vacant').length,
-      occupied: ownerRooms.filter((room) => room.status === 'occupied').length,
+      live: propertyRooms.filter((room) => room.verification && room.status === 'vacant').length,
+      occupied: propertyRooms.filter((room) => room.status === 'occupied').length,
       pending: pendingRooms + pendingProperties,
-      totalRooms: ownerRooms.length,
+      totalRooms: propertyRooms.length,
     };
-  }, [isSourcer, sourcedRooms, ownerRooms, properties]);
+  }, [isSourcer, sourcedRooms, propertyRooms, properties]);
 
   const selectedPropertyRooms = useMemo(
     () => (selectedProperty ? rooms.filter((room) => room.property_id === selectedProperty.id) : []),
     [rooms, selectedProperty]
   );
+
+  const selectedPropertyStats = useMemo(() => {
+    const unoccupied = selectedPropertyRooms.filter(
+      (room) => room.verification && room.status === 'vacant'
+    ).length;
+    const occupied = selectedPropertyRooms.filter((room) => room.status === 'occupied').length;
+    const pending = selectedPropertyRooms.filter((room) => !room.verification).length;
+    return {
+      total: selectedPropertyRooms.length,
+      unoccupied,
+      occupied,
+      pending,
+    };
+  }, [selectedPropertyRooms]);
 
   const propertyUrl = (property: Property) =>
     `${window.location.origin}/property/${property.public_slug}`;
@@ -216,8 +238,8 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
       if (status === 'vacant') {
         toast.success(
           room.verification
-            ? 'Room is live again.'
-            : 'Marked vacant. It will go live once approved.'
+            ? 'Room is unoccupied and visible again.'
+            : 'Marked unoccupied. It will go live once approved.'
         );
       } else {
         toast.success('Room hidden from renters.');
@@ -315,7 +337,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
               {isLive ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700">
                   <Eye className="h-3 w-3" />
-                  Live
+                  Unoccupied
                 </span>
               ) : !room.verification ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
@@ -467,8 +489,8 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                 I own or manage a property
               </span>
               <span className="mt-1 block text-sm text-gray-600">
-                Create a property page with shared rules and facilities, add rooms, mark vacancies,
-                and share your own property collection link.
+                Create a property page with shared rules and facilities, add rooms inside each
+                property, mark vacancies, and share your own property collection link.
               </span>
               <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-kisu-green">
                 Enter as a property manager
@@ -511,7 +533,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           <p className="mt-1 max-w-lg text-sm text-white/85">
             {isSourcer
               ? 'List rooms for landlords, keep your sourced listings live, and share your personal page. You earn KES 50 when a sourced room is rented.'
-              : 'Create property pages with shared rules and facilities, add rooms, and control exactly what renters see.'}
+              : 'Create property pages with shared rules and facilities, add rooms inside each property, and control exactly what renters see.'}
           </p>
         </div>
       </div>
@@ -521,14 +543,14 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           {(isSourcer
             ? [
                 { label: 'Sourced rooms', value: counts.totalRooms, icon: Users },
-                { label: 'Live', value: counts.live, icon: Eye },
+                { label: 'Unoccupied', value: counts.live, icon: Eye },
                 { label: 'Occupied / hidden', value: counts.occupied, icon: EyeOff },
                 { label: 'Pending', value: counts.pending, icon: Clock3 },
               ]
             : [
                 { label: 'Properties', value: counts.properties, icon: Building2 },
-                { label: 'Live rooms', value: counts.live, icon: Eye },
-                { label: 'Occupied', value: counts.occupied, icon: EyeOff },
+                { label: 'Rooms in properties', value: counts.totalRooms, icon: Home },
+                { label: 'Unoccupied', value: counts.live, icon: Eye },
                 { label: 'Pending', value: counts.pending, icon: Clock3 },
               ]
           ).map((stat) => (
@@ -546,7 +568,9 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold text-gray-900">Rental properties</h2>
-              <p className="text-xs text-gray-500">Shared rules and facilities, then rooms inside.</p>
+              <p className="text-xs text-gray-500">
+                Open a property to see its rooms, occupancy and share link.
+              </p>
             </div>
             <Button
               onClick={() => { setEditingProperty(null); setPropertyFormOpen(true); }}
@@ -581,8 +605,11 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           <div className="mt-3 space-y-3">
             {properties.map((property) => {
               const roomsHere = rooms.filter((room) => room.property_id === property.id);
-              const liveHere = roomsHere.filter((room) => room.verification && room.status === 'vacant').length;
-              const pending = !property.verification || property.pending_review;
+              const unoccupiedHere = roomsHere.filter(
+                (room) => room.verification && room.status === 'vacant'
+              ).length;
+              const occupiedHere = roomsHere.filter((room) => room.status === 'occupied').length;
+              const pendingHere = roomsHere.filter((room) => !room.verification).length;
               return (
                 <article key={property.id} className="overflow-hidden rounded-xl border border-gray-100">
                   <div className="flex gap-3 p-3">
@@ -607,22 +634,26 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                         <span className="truncate">{property.location || 'Kisii'}</span>
                       </p>
                       <p className="mt-1 text-xs text-gray-600">
-                        {roomsHere.length} room{roomsHere.length === 1 ? '' : 's'} · {liveHere} live
+                        {roomsHere.length} room{roomsHere.length === 1 ? '' : 's'} ·{' '}
+                        {unoccupiedHere} unoccupied · {occupiedHere} occupied
                       </p>
+                      {pendingHere > 0 && (
+                        <p className="text-[11px] text-amber-600">{pendingHere} pending approval</p>
+                      )}
                       <div className="mt-1 flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => copyLink(propertyUrl(property))}
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-kisu-green"
                         >
-                          <Copy className="h-3 w-3" /> Copy link
+                          <Copy className="h-3 w-3" /> Share page link
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedProperty(property)}
-                          className="text-[11px] font-medium text-gray-600 underline"
+                          className="text-[11px] font-semibold text-kisu-green underline"
                         >
-                          Open
+                          Manage property
                         </button>
                       </div>
                     </div>
@@ -672,60 +703,55 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
           </div>
         )}
 
-        {/* Rooms — sourced for sourcers, independent for property managers */}
-        <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold text-gray-900">
-                {isSourcer ? 'Sourced rooms' : 'Independent rooms'}
-              </h2>
-              <p className="text-xs text-gray-500">
-                {isSourcer
-                  ? 'Rooms you listed for landlords. Mark one occupied when it is rented so it hides from renters.'
-                  : 'Rooms not attached to a property page.'}
-              </p>
-            </div>
-            <Button
-              variant={isSourcer ? 'default' : 'outline'}
-              onClick={() => {
-                if (isSourcer) {
-                  setCommissionOpen(true);
-                } else {
-                  setStandaloneRoomOpen(true);
-                }
-              }}
-              className={
-                isSourcer
-                  ? 'shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark'
-                  : 'shrink-0 border-gray-200 text-gray-700'
-              }
-            >
-              <Plus className="mr-1 h-4 w-4" />
-              {isSourcer ? 'Add sourced room' : 'Add standalone room'}
-            </Button>
-          </div>
-
-          <div className="mt-3 space-y-3">
-            {!loading && (isSourcer ? sourcedRooms : standaloneRooms).length === 0 && (
-              <div className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
-                {isSourcer ? (
-                  <Users className="mx-auto h-8 w-8 text-gray-300" />
-                ) : (
-                  <Home className="mx-auto h-8 w-8 text-gray-300" />
-                )}
-                <p className="mt-2 text-sm font-medium text-gray-700">
-                  {isSourcer ? 'No sourced rooms yet' : 'No independent rooms yet'}
-                </p>
+        {/* Sourced rooms (sourcer view only) */}
+        {isSourcer && (
+          <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-gray-900">Sourced rooms</h2>
                 <p className="text-xs text-gray-500">
-                  {isSourcer
-                    ? 'Add a room you are helping a landlord fill. It will appear on your share page once approved.'
-                    : 'Add a room, or attach existing rooms to a property page.'}
+                  Rooms you listed for landlords. Mark one occupied when it is rented so it hides
+                  from renters.
                 </p>
               </div>
-            )}
-            {(isSourcer ? sourcedRooms : standaloneRooms).map(renderRoomCard)}
+              <Button
+                onClick={() => setCommissionOpen(true)}
+                className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                Add sourced room
+              </Button>
+            </div>
+
+            <div className="mt-3 space-y-3">
+              {!loading && sourcedRooms.length === 0 && (
+                <div className="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
+                  <Users className="mx-auto h-8 w-8 text-gray-300" />
+                  <p className="mt-2 text-sm font-medium text-gray-700">No sourced rooms yet</p>
+                  <p className="text-xs text-gray-500">
+                    Add a room you are helping a landlord fill. It will appear on your share page
+                    once approved.
+                  </p>
+                </div>
+              )}
+              {sourcedRooms.map(renderRoomCard)}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Property managers have no standalone rooms. Existing unassigned
+            rooms are attached from inside a property page. */}
+        {!isSourcer && standaloneRooms.length > 0 && (
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">
+              {standaloneRooms.length} room{standaloneRooms.length === 1 ? '' : 's'} not in a property
+            </p>
+            <p className="mt-1 text-xs text-amber-800">
+              All rooms must belong to a property. Create or open a property page, then use{' '}
+              <b>Attach existing room</b> to move them inside.
+            </p>
+          </div>
+        )}
       </div>
 
       <Dialog open={commissionOpen} onOpenChange={setCommissionOpen}>
@@ -786,9 +812,25 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                   <p className="text-sm text-gray-700">{selectedProperty.description}</p>
                 )}
 
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {[
+                    { label: 'Total rooms', value: selectedPropertyStats.total },
+                    { label: 'Unoccupied', value: selectedPropertyStats.unoccupied },
+                    { label: 'Occupied', value: selectedPropertyStats.occupied },
+                    { label: 'Pending', value: selectedPropertyStats.pending },
+                  ].map((stat) => (
+                    <div key={stat.label} className="rounded-lg bg-gray-50 p-2 text-center">
+                      <p className="text-lg font-bold leading-none text-gray-900">{stat.value}</p>
+                      <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
+                        {stat.label}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-gray-900">Share this property</p>
+                    <p className="text-sm font-semibold text-gray-900">Share this property page</p>
                     <span className="text-[11px] text-gray-500">/property/{selectedProperty.public_slug}</span>
                   </div>
                   <div className="mt-1 flex gap-2">
@@ -932,7 +974,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
         />
       )}
 
-      {/* Add standalone room */}
+      {/* Add sourced room (sourcer view) */}
       {standaloneRoomOpen && (
         <RoomEditModal
           room={null}
