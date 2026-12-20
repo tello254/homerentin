@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, MessageCircle, Search, Store } from 'lucide-react';
+import { MapPin, MessageCircle, Search, Store } from 'lucide-react';
 import { roomsApi, userApi, type Room } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
+import MiniSiteHeader from '@/components/MiniSiteHeader';
 import RoomCard from '@/components/RoomCard';
 import RoomModal from '@/components/RoomModal';
 
@@ -88,24 +89,10 @@ const HustlerPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-12">
-      <header className="bg-kisu-green px-4 py-3 text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <Link to="/" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-            <ArrowLeft className="h-4 w-4" />
-            All rooms
-          </Link>
-          <Link to="/" className="flex items-center gap-2">
-            <img
-              src="/newlogo-homerentinn.png"
-              alt="HomeRentin"
-              className="h-9 w-auto object-contain"
-            />
-          </Link>
-        </div>
-      </header>
+    <div className="min-h-screen overflow-x-hidden bg-gray-50 pb-12">
+      <MiniSiteHeader />
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto w-full max-w-7xl px-3 py-5 sm:px-6 sm:py-6">
         {loading && (
           <div className="py-16 text-center text-gray-600">Loading sourced listings…</div>
         )}

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { ImagePlus, Loader2, Maximize2, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import { propertiesApi, storageApi, type Property, type PropertyImage } from '@/lib/supabase';
 
 interface PropertyFormModalProps {
@@ -32,11 +33,13 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setViewerIndex(null);
     setName(property?.name || '');
     setLocation(property?.location || '');
     setDistance(property?.distance_from_campus || '');
@@ -236,7 +239,16 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
                 {images.map((image, index) => (
                   <div key={`${image.url}-${index}`} className="overflow-hidden rounded-xl border bg-gray-50">
                     <div className="relative aspect-[4/3]">
-                      <img src={image.url} alt={image.caption || `Shared facility ${index + 1}`} className="h-full w-full object-cover" />
+                      <img
+                        src={image.url}
+                        alt={image.caption || `Shared facility ${index + 1}`}
+                        className="h-full w-full cursor-zoom-in object-cover"
+                        onClick={() => setViewerIndex(index)}
+                        title="View photo full size"
+                      />
+                      <span className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-black/55 p-1.5 text-white">
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </span>
                       <Button
                         type="button"
                         size="icon"
@@ -298,6 +310,14 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
             </Button>
           </div>
         </form>
+
+        <SharedFacilityLightbox
+          images={images}
+          index={viewerIndex ?? 0}
+          open={viewerIndex !== null}
+          onIndexChange={setViewerIndex}
+          onClose={() => setViewerIndex(null)}
+        />
       </DialogContent>
     </Dialog>
   );

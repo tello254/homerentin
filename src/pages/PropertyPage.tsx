@@ -1,17 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import {
-  ArrowLeft,
-  MapPin,
-  MessageCircle,
-  ShieldCheck,
-  Sparkles,
-  Users,
-  Wallet,
-} from 'lucide-react';
-import { propertiesApi, type Property, type Room } from '@/lib/supabase';
+import { ChevronLeft, ChevronRight, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
+import { propertiesApi, type Property, type PropertyImage, type Room } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
-import RoomImage from '@/components/RoomImage';
+import MiniSiteHeader from '@/components/MiniSiteHeader';
+import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
+import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import RoomCard from '@/components/RoomCard';
 import RoomModal from '@/components/RoomModal';
 
@@ -24,6 +18,8 @@ const PropertyPage = () => {
   const [unavailable, setUnavailable] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroViewerOpen, setHeroViewerOpen] = useState(false);
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
 
   useEffect(() => {
@@ -66,11 +62,19 @@ const PropertyPage = () => {
     };
   }, [slug]);
 
-  const heroImage = useMemo(() => {
-    const shared = property?.shared_images?.[0]?.url;
-    if (shared) return shared;
-    return rooms.find((room) => room.images?.[0])?.images?.[0] || null;
+  // The hero preview cycles through the property's shared facility photos.
+  // If the property has none, fall back to the first room photo.
+  const heroImages = useMemo<PropertyImage[]>(() => {
+    const shared = (property?.shared_images || []).filter((image) => image.url?.trim());
+    if (shared.length > 0) return shared;
+
+    const roomPhoto = rooms.flatMap((room) => room.images || []).find(Boolean);
+    return roomPhoto ? [{ url: roomPhoto, caption: '' }] : [];
   }, [property, rooms]);
+
+  const heroImage = heroImages[0]?.url || null;
+  const safeHeroIndex = heroImages.length > 0 ? heroIndex % heroImages.length : 0;
+  const currentHero = heroImages[safeHeroIndex];
 
   const lowestPrice = useMemo(
     () => (rooms.length > 0 ? Math.min(...rooms.map((room) => room.price)) : 0),
@@ -88,7 +92,7 @@ const PropertyPage = () => {
     image: heroImage || undefined,
   });
 
-  // Warm the hero image as soon as we know its URL.
+  // Warm the first hero image as soon as we know its URL.
   useEffect(() => {
     if (!heroImage) return;
     const preload = document.createElement('link');
@@ -100,6 +104,31 @@ const PropertyPage = () => {
       preload.remove();
     };
   }, [heroImage]);
+
+  // Warm the next slide so the 4-second fade never lands on a blank frame.
+  useEffect(() => {
+    if (heroImages.length < 2) return;
+    const next = heroImages[(safeHeroIndex + 1) % heroImages.length];
+    const image = new Image();
+    image.src = next.url;
+  }, [heroImages, safeHeroIndex]);
+
+  // Let the hero fade slowly into the next shared facility every 4 seconds.
+  useEffect(() => {
+    if (heroImages.length < 2 || heroViewerOpen) return;
+
+    const timer = window.setInterval(() => {
+      setHeroIndex((previous) => (previous + 1) % heroImages.length);
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [heroImages.length, heroViewerOpen]);
+
+  // Always start the slideshow from the first photo when the property changes.
+  useEffect(() => {
+    setHeroIndex(0);
+    setHeroViewerOpen(false);
+  }, [property?.id]);
 
   const whatsappLink = property
     ? `https://wa.me/254182544098?text=${encodeURIComponent(
@@ -118,27 +147,13 @@ const PropertyPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-12">
-      <header className="bg-kisu-green px-4 py-3 text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <Link to="/" className="inline-flex items-center gap-1 text-sm font-medium hover:underline">
-            <ArrowLeft className="h-4 w-4" />
-            All rooms
-          </Link>
-          <Link to="/" className="flex items-center gap-2">
-            <img
-              src="/newlogo-homerentinn.png"
-              alt="HomeRentin"
-              className="h-9 w-auto object-contain"
-            />
-          </Link>
-        </div>
-      </header>
+    <div className="min-h-screen overflow-x-hidden bg-gray-50 pb-12">
+      <MiniSiteHeader />
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto w-full max-w-7xl px-3 py-5 sm:px-6 sm:py-6">
         {loading && (
           <div className="space-y-4">
-            <div className="aspect-[16/9] w-full animate-pulse rounded-2xl bg-gray-200" />
+            <div className="aspect-[4/3] w-full animate-pulse rounded-2xl bg-gray-200 sm:aspect-[16/9]" />
             <div className="h-6 w-2/3 animate-pulse rounded bg-gray-200" />
             <div className="h-4 w-1/2 animate-pulse rounded bg-gray-200" />
           </div>
@@ -175,20 +190,44 @@ const PropertyPage = () => {
         {property && (
           <article>
             <section className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-sm">
-              <div className="relative">
-                <RoomImage
-                  src={heroImage}
-                  alt={property.name}
-                  containerClassName="aspect-[16/9] w-full sm:aspect-[21/9]"
-                  eager
+              <div className="relative bg-gray-900">
+                <div className="relative aspect-[4/3] w-full sm:aspect-[16/9] lg:aspect-[21/9]">
+                  {heroImages.length > 0 ? (
+                    heroImages.map((image, index) => (
+                      <img
+                        key={`${image.url}-${index}`}
+                        src={image.url}
+                        alt={image.caption || property.name}
+                        loading={index === 0 ? 'eager' : 'lazy'}
+                        decoding="async"
+                        draggable={false}
+                        className={`absolute inset-0 h-full w-full object-cover transition-opacity [transition-duration:1500ms] ease-in-out ${
+                          index === safeHeroIndex ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      />
+                    ))
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center bg-gray-200 text-sm text-gray-500">
+                      No property photo yet
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setHeroViewerOpen(true)}
+                  className="absolute inset-0 z-10 cursor-zoom-in"
+                  aria-label="View shared facilities photos"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 p-4 text-white sm:p-6">
+
+                <div className="pointer-events-none absolute inset-0 z-20 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-4 text-white sm:p-6">
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide backdrop-blur">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     HomeRentin managed property
                   </span>
-                  <h1 className="mt-2 text-2xl font-bold leading-tight sm:text-4xl">
+                  <h1 className="mt-2 max-w-3xl text-2xl font-bold leading-tight sm:text-4xl">
                     {property.name}
                   </h1>
                   <p className="mt-1 flex items-center gap-1 text-sm text-white/90">
@@ -199,25 +238,63 @@ const PropertyPage = () => {
                       : ''}
                   </p>
                 </div>
+
+                {currentHero?.caption && (
+                  <button
+                    type="button"
+                    onClick={() => setHeroViewerOpen(true)}
+                    className="absolute right-3 top-3 z-30 max-h-[3.75rem] max-w-[70%] overflow-hidden rounded-xl bg-black/65 px-3 py-1.5 text-left text-xs font-medium leading-snug text-white backdrop-blur transition-colors hover:bg-black/75 sm:right-5 sm:top-5 sm:text-sm"
+                  >
+                    {currentHero.caption}
+                  </button>
+                )}
+
+                {heroImages.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHeroIndex(
+                          (safeHeroIndex - 1 + heroImages.length) % heroImages.length
+                        )
+                      }
+                      className="absolute left-2 top-1/2 z-30 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/75 sm:left-4 sm:p-2.5"
+                      aria-label="Previous shared facility photo"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroIndex((safeHeroIndex + 1) % heroImages.length)}
+                      className="absolute right-2 top-1/2 z-30 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/75 sm:right-4 sm:p-2.5"
+                      aria-label="Next shared facility photo"
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                    <span className="absolute bottom-3 right-3 z-30 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white sm:bottom-5 sm:right-5">
+                      {safeHeroIndex + 1} / {heroImages.length}
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="grid grid-cols-3 divide-x border-t border-gray-100">
-                <div className="px-3 py-3 text-center">
-                  <p className="text-xl font-bold text-gray-900">{rooms.length}</p>
+                <div className="px-2 py-3 text-center sm:px-3">
+                  <p className="text-lg font-bold text-gray-900 sm:text-xl">{rooms.length}</p>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
                     Unoccupied rooms
                   </p>
                 </div>
-                <div className="px-3 py-3 text-center">
-                  <p className="text-xl font-bold text-kisu-green">
+                <div className="px-2 py-3 text-center sm:px-3">
+                  <p className="text-lg font-bold text-kisu-green sm:text-xl">
                     KES {lowestPrice.toLocaleString()}
                   </p>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
                     Starting from
                   </p>
                 </div>
-                <div className="px-3 py-3 text-center">
-                  <p className="text-xl font-bold text-gray-900">
+                <div className="px-2 py-3 text-center sm:px-3">
+                  <p className="text-lg font-bold text-gray-900 sm:text-xl">
                     {property.shared_images?.length || 0}
                   </p>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
@@ -227,43 +304,33 @@ const PropertyPage = () => {
               </div>
             </section>
 
+            <SharedFacilityLightbox
+              images={heroImages}
+              index={safeHeroIndex}
+              open={heroViewerOpen}
+              onIndexChange={setHeroIndex}
+              onClose={() => setHeroViewerOpen(false)}
+            />
+
             <div className="mt-5 grid gap-5 lg:grid-cols-[1.6fr_1fr]">
               <div className="space-y-5">
                 {property.description && (
                   <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                    <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
-                      <Sparkles className="h-5 w-5 text-kisu-green" />
-                      About this property
-                    </h2>
+                    <h2 className="text-lg font-semibold text-gray-900">About this property</h2>
                     <p className="mt-2 leading-relaxed text-gray-700">{property.description}</p>
                   </section>
                 )}
 
                 {property.shared_images && property.shared_images.length > 0 && (
-                  <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <section className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
                     <h2 className="text-lg font-semibold text-gray-900">Shared facilities</h2>
-                    <p className="mb-3 text-sm text-gray-500">
-                      Everything the tenants of this property share.
+                    <p className="mb-3 mt-1 text-sm text-gray-500">
+                      View one shared facility at a time, with its caption, then open it full size.
                     </p>
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      {property.shared_images.map((image, index) => (
-                        <figure
-                          key={`${image.url}-${index}`}
-                          className="overflow-hidden rounded-xl border bg-gray-50"
-                        >
-                          <RoomImage
-                            src={image.url}
-                            alt={image.caption || `Shared facility ${index + 1}`}
-                            containerClassName="aspect-[4/3] w-full"
-                          />
-                          {image.caption && (
-                            <figcaption className="px-2 py-1.5 text-xs font-medium text-gray-600">
-                              {image.caption}
-                            </figcaption>
-                          )}
-                        </figure>
-                      ))}
-                    </div>
+                    <SharedFacilitiesGallery
+                      images={property.shared_images}
+                      aspectClassName="aspect-[16/10]"
+                    />
                   </section>
                 )}
               </div>
@@ -279,12 +346,10 @@ const PropertyPage = () => {
                 )}
 
                 <section className="rounded-2xl border border-green-100 bg-green-50/60 p-5">
-                  <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-                    <Users className="h-4 w-4 text-kisu-green" />
+                  <h2 className="text-sm font-semibold text-gray-900">
                     Managed through HomeRentin
                   </h2>
-                  <p className="mt-2 flex items-start gap-2 text-xs text-gray-600">
-                    <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-kisu-green" />
+                  <p className="mt-2 text-xs leading-relaxed text-gray-600">
                     Viewings and payments are arranged through HomeRentin. The KES 500 platform fee
                     is included in the deposit once you agree to move in.
                   </p>

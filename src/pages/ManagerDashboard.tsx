@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import RoomImage from '@/components/RoomImage';
 import RoomEditModal from '@/components/RoomEditModal';
 import PropertyFormModal from '@/components/PropertyFormModal';
+import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
 import { propertiesApi, roomsApi, type Property, type Room } from '@/lib/supabase';
 
 interface ManagerDashboardProps {
@@ -849,14 +850,10 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                   {(selectedProperty.shared_images_pending ?? selectedProperty.shared_images ?? []).length === 0 ? (
                     <p className="text-xs text-gray-500">No shared facility photos yet.</p>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {(selectedProperty.shared_images_pending ?? selectedProperty.shared_images ?? []).map((image, index) => (
-                        <div key={`${image.url}-${index}`} className="overflow-hidden rounded-lg border bg-gray-50">
-                          <img src={image.url} alt={image.caption || 'Shared facility'} className="aspect-[4/3] w-full object-cover" />
-                          {image.caption && <p className="px-2 py-1 text-[11px] font-medium text-gray-600">{image.caption}</p>}
-                        </div>
-                      ))}
-                    </div>
+                    <SharedFacilitiesGallery
+                      images={selectedProperty.shared_images_pending ?? selectedProperty.shared_images ?? []}
+                      aspectClassName="aspect-[16/10]"
+                    />
                   )}
                 </div>
 
