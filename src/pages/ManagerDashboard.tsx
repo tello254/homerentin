@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Building2,
+  CalendarClock,
   CheckCircle2,
   Clock3,
   Copy,
@@ -27,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import RoomImage from '@/components/RoomImage';
 import RoomEditModal from '@/components/RoomEditModal';
 import PropertyFormModal from '@/components/PropertyFormModal';
+import PropertyStatusBadge from '@/components/PropertyStatusBadge';
 import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
 import {
   isMissingMigrationError,
@@ -39,6 +41,18 @@ import {
   type Property,
   type Room,
 } from '@/lib/supabase';
+import {
+  countDueRelists,
+  formatCountdown,
+  formatRelistClock,
+  formatRelistCountdown,
+  getNextRelistTimestamp,
+  getPropertyCoverImage,
+  getPropertyRoomStats,
+  getPropertyStatus,
+  getRoomRelistState,
+  isRoomScheduledRelist,
+} from '@/lib/propertyStatus';
 import { copyToClipboard, shareLink, siteUrl } from '@/lib/share';
 
 interface ManagerDashboardProps {
@@ -83,6 +97,8 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Ticks while a room is waiting to re-list, so countdowns stay live.
+  const [now, setNow] = useState(() => Date.now());
 
   // Property page modal
   const [propertyFormOpen, setPropertyFormOpen] = useState(false);
@@ -191,7 +207,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
     }
   };
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
     if (!userPhone || userPhone.trim() === '') {
       setRooms([]);
       setProperties([]);
@@ -200,7 +216,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
     }
 
     try {
-      setLoading(true);
+      if (!options?.silent) setLoading(true);
       setError(null);
       const phone = phoneKey(userPhone);
 
@@ -283,24 +299,57 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
     };
   }, [isSourcer, sourcedRooms, propertyRooms, properties]);
 
+  const hasScheduledRelists = useMemo(() => rooms.some(isRoomScheduledRelist), [rooms]);
+
+  // Keep countdowns fresh while any approved room is waiting to re-list.
+  useEffect(() => {
+    if (!hasScheduledRelists) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, [hasScheduledRelists]);
+
+  const dueRelists = useMemo(() => countDueRelists(rooms, now), [rooms, now]);
+
+  useEffect(() => {
+    if (dueRelists === 0) return;
+    // pg_cron promotes due re-lists every minute; refresh quietly until it does.
+    const timer = window.setTimeout(() => {
+      fetchData({ silent: true });
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [dueRelists, now, rooms, fetchData]);
+
+  const propertyCards = useMemo(
+    () =>
+      properties.map((property) => {
+        const roomsHere = rooms.filter((room) => room.property_id === property.id);
+        return {
+          property,
+          rooms: roomsHere,
+          status: getPropertyStatus(property, roomsHere),
+          stats: getPropertyRoomStats(roomsHere),
+          coverImage: getPropertyCoverImage(property, roomsHere),
+          nextRelistAt: getNextRelistTimestamp(roomsHere),
+        };
+      }),
+    [properties, rooms]
+  );
+
   const selectedPropertyRooms = useMemo(
     () => (selectedProperty ? rooms.filter((room) => room.property_id === selectedProperty.id) : []),
     [rooms, selectedProperty]
   );
 
-  const selectedPropertyStats = useMemo(() => {
-    const unoccupied = selectedPropertyRooms.filter(
-      (room) => room.verification && room.status === 'vacant'
-    ).length;
-    const occupied = selectedPropertyRooms.filter((room) => room.status === 'occupied').length;
-    const pending = selectedPropertyRooms.filter((room) => !room.verification).length;
-    return {
-      total: selectedPropertyRooms.length,
-      unoccupied,
-      occupied,
-      pending,
-    };
-  }, [selectedPropertyRooms]);
+  const selectedPropertyStats = useMemo(
+    () => getPropertyRoomStats(selectedPropertyRooms),
+    [selectedPropertyRooms]
+  );
+
+  const selectedPropertyNextRelist = useMemo(
+    () => getNextRelistTimestamp(selectedPropertyRooms),
+    [selectedPropertyRooms]
+  );
 
   const propertyUrl = (property: Property) =>
     siteUrl(`/property/${encodeURIComponent(property.public_slug)}`);
@@ -343,20 +392,58 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   const updateStatus = async (room: Room, status: Room['status']) => {
     setUpdatingId(room.id);
     try {
-      const { error: updateError } = await roomsApi.updateRoom(room.id, { status });
+      // Taking an approved room off the site is immediate. Returning an
+      // approved room as vacant schedules it 90-120 minutes out (the RPC keeps
+      // it hidden and returns go_live_at). Unapproved rooms only go live after
+      // admin approval.
+      const { data: updated, error: updateError } = await roomsApi.setRoomStatus(room.id, status);
       if (updateError) throw updateError;
-      setRooms((prev) => prev.map((item) => (item.id === room.id ? { ...item, status } : item)));
+      setRooms((prev) =>
+        prev.map((item) =>
+          item.id === room.id
+            ? updated
+              ? { ...item, ...updated }
+              : { ...item, status, go_live_at: null }
+            : item
+        )
+      );
+      setNow(Date.now());
+
       if (status === 'vacant') {
-        toast.success(
-          room.verification
-            ? 'Room is unoccupied and visible again.'
-            : 'Marked unoccupied. It will go live once approved.'
-        );
+        if (!room.verification) {
+          toast.success('Marked unoccupied. It goes live immediately once an admin approves it.');
+        } else if (updated && isRoomScheduledRelist(updated)) {
+          toast.success(
+            `Room scheduled to return to the site — ${formatRelistCountdown(updated.go_live_at)}.`
+          );
+        } else {
+          toast.success('Room is live and visible to renters.');
+        }
       } else {
-        toast.success('Room hidden from renters.');
+        toast.success('Room taken off the site immediately.');
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update the room');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  // Cancel a scheduled re-list without changing the room's hidden status.
+  const cancelRelist = async (room: Room) => {
+    setUpdatingId(room.id);
+    try {
+      const { data: updated, error: updateError } = await roomsApi.setRoomStatus(room.id, room.status);
+      if (updateError) throw updateError;
+      setRooms((prev) =>
+        prev.map((item) =>
+          item.id === room.id ? { ...item, ...(updated ?? { go_live_at: null }) } : item
+        )
+      );
+      setNow(Date.now());
+      toast.success('Scheduled re-list cancelled. The room stays hidden.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not cancel the re-list');
     } finally {
       setUpdatingId(null);
     }
@@ -424,7 +511,10 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   const renderRoomCard = (room: Room) => {
     const isUpdating = updatingId === room.id;
     const isDeleting = deletingId === room.id;
-    const isLive = room.verification && room.status === 'vacant';
+    const relistState = getRoomRelistState(room);
+    const isLive = relistState === 'live';
+    const isPendingApproval = relistState === 'pending-approval';
+    const isScheduled = relistState === 'scheduled';
 
     return (
       <article key={room.id} className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
@@ -448,12 +538,17 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
               {isLive ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700">
                   <Eye className="h-3 w-3" />
-                  Unoccupied
+                  Live
                 </span>
-              ) : !room.verification ? (
+              ) : isPendingApproval ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
                   <Clock3 className="h-3 w-3" />
                   Pending
+                </span>
+              ) : isScheduled ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                  <CalendarClock className="h-3 w-3" />
+                  Re-list scheduled
                 </span>
               ) : (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
@@ -488,17 +583,51 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                 <span className="text-[11px] text-amber-600">Awaiting review</span>
               )}
             </div>
+
+            {isScheduled && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-[11px] font-medium text-sky-800">
+                <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                <span>{formatRelistCountdown(room.go_live_at, now)}</span>
+                {formatRelistClock(room.go_live_at) && (
+                  <span className="font-normal text-sky-700">
+                    · around {formatRelistClock(room.go_live_at)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-3 py-2.5">
-          {room.status === 'vacant' ? (
+          {isLive ? (
             <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => updateStatus(room, 'occupied')} className="border-gray-200 text-gray-700">
               {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <EyeOff className="mr-1 h-3.5 w-3.5" />}
               Mark occupied
             </Button>
+          ) : isScheduled ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isUpdating}
+              onClick={() => cancelRelist(room)}
+              className="border-sky-200 text-sky-800 hover:bg-sky-50"
+              title="Cancel the scheduled re-list and keep this room hidden."
+            >
+              {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CalendarClock className="mr-1 h-3.5 w-3.5" />}
+              Cancel re-list
+            </Button>
           ) : (
-            <Button size="sm" disabled={isUpdating} onClick={() => updateStatus(room, 'vacant')} className="bg-kisu-green text-white hover:bg-kisu-green-dark">
+            <Button
+              size="sm"
+              disabled={isUpdating}
+              onClick={() => updateStatus(room, 'vacant')}
+              className="bg-kisu-green text-white hover:bg-kisu-green-dark"
+              title={
+                isPendingApproval
+                  ? 'Set this now; the room goes live immediately after admin approval.'
+                  : 'Approved rooms return to the site 90–120 minutes after being marked vacant.'
+              }
+            >
               {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1 h-3.5 w-3.5" />}
               Mark vacant
             </Button>
@@ -702,7 +831,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   return (
     <div className="min-h-screen bg-gray-50 pb-28">
       <div className="bg-kisu-green px-4 pb-6 pt-5 text-white">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto max-w-5xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-medium text-white/80">
               {isSourcer ? <Users className="h-4 w-4" /> : <Building2 className="h-4 w-4" />}
@@ -724,7 +853,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
         </div>
       </div>
 
-      <div className="mx-auto mt-5 max-w-3xl px-4">
+      <div className="mx-auto mt-5 max-w-5xl px-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(isSourcer
             ? [
@@ -802,112 +931,158 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
 
         {/* Properties (property-manager view only) */}
         {!isSourcer && (
-        <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold text-gray-900">Rental properties</h2>
-              <p className="text-xs text-gray-500">
-                Open a property to see its rooms, occupancy and share link.
-              </p>
+          <div className="mt-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">Rental properties</h2>
+                <p className="text-xs text-gray-500 sm:text-sm">
+                  Open a property to see its rooms, occupancy and share link. A property is only
+                  live while it has at least one approved, unoccupied room.
+                </p>
+              </div>
+              <Button
+                onClick={() => { setEditingProperty(null); setPropertyFormOpen(true); }}
+                className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                Add property
+              </Button>
             </div>
-            <Button
-              onClick={() => { setEditingProperty(null); setPropertyFormOpen(true); }}
-              className="shrink-0 bg-kisu-green text-white hover:bg-kisu-green-dark"
-            >
-              <Plus className="mr-1 h-4 w-4" />
-              Add property
-            </Button>
-          </div>
 
-          {loading && (
-            <div className="py-8 text-center">
-              <Loader2 className="mx-auto h-6 w-6 animate-spin text-kisu-green" />
-            </div>
-          )}
+            {loading && (
+              <div className="py-8 text-center">
+                <Loader2 className="mx-auto h-6 w-6 animate-spin text-kisu-green" />
+              </div>
+            )}
 
-          {!loading && error && (
-            <div className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
-              {error}{' '}
-              <button type="button" onClick={fetchData} className="font-semibold underline">Retry</button>
-            </div>
-          )}
+            {!loading && error && (
+              <div className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+                {error}{' '}
+                <button type="button" onClick={() => fetchData()} className="font-semibold underline">Retry</button>
+              </div>
+            )}
 
-          {!loading && !error && properties.length === 0 && (
-            <div className="mt-3 rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
-              <Building2 className="mx-auto h-8 w-8 text-gray-300" />
-              <p className="mt-2 text-sm font-medium text-gray-700">No property pages yet</p>
-              <p className="text-xs text-gray-500">Create one if you own or manage a compound with shared facilities.</p>
-            </div>
-          )}
+            {!loading && !error && properties.length === 0 && (
+              <div className="mt-3 rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center">
+                <Building2 className="mx-auto h-8 w-8 text-gray-300" />
+                <p className="mt-2 text-sm font-medium text-gray-700">No property pages yet</p>
+                <p className="text-xs text-gray-500">Create one if you own or manage a compound with shared facilities.</p>
+              </div>
+            )}
 
-          <div className="mt-3 space-y-3">
-            {properties.map((property) => {
-              const roomsHere = rooms.filter((room) => room.property_id === property.id);
-              const unoccupiedHere = roomsHere.filter(
-                (room) => room.verification && room.status === 'vacant'
-              ).length;
-              const occupiedHere = roomsHere.filter((room) => room.status === 'occupied').length;
-              const pendingHere = roomsHere.filter((room) => !room.verification).length;
-              return (
-                <article key={property.id} className="overflow-hidden rounded-xl border border-gray-100">
-                  <div className="flex gap-3 p-3">
-                    <RoomImage
-                      src={property.shared_images?.[0]?.url || null}
-                      alt={property.name}
-                      containerClassName="h-20 w-24 shrink-0 rounded-lg"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="truncate font-semibold text-gray-900">{property.name}</h3>
-                        {!property.verification ? (
-                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Pending</span>
-                        ) : property.pending_review ? (
-                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">Edits pending</span>
-                        ) : (
-                          <span className="shrink-0 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[10px] font-semibold text-green-700">Live</span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-gray-500">
-                        <MapPin className="h-3 w-3" />
-                        <span className="truncate">{property.location || 'Kisii'}</span>
-                      </p>
-                      <p className="mt-1 text-xs text-gray-600">
-                        {roomsHere.length} room{roomsHere.length === 1 ? '' : 's'} ·{' '}
-                        {unoccupiedHere} unoccupied · {occupiedHere} occupied
-                      </p>
-                      {pendingHere > 0 && (
-                        <p className="text-[11px] text-amber-600">{pendingHere} pending approval</p>
-                      )}
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <button
-                          type="button"
-                          onClick={() => shareProperty(property)}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-kisu-green"
-                        >
-                          <Share2 className="h-3 w-3" /> Share property
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyLink(propertyUrl(property))}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500"
-                        >
-                          <Copy className="h-3 w-3" /> Copy link
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedProperty(property)}
-                          className="text-[11px] font-semibold text-kisu-green underline"
-                        >
-                          Manage property
-                        </button>
+            {propertyCards.length > 0 && (
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {propertyCards.map(({ property, rooms: roomsHere, status, stats, coverImage, nextRelistAt }) => (
+                  <article
+                    key={property.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+                  >
+                    <div className="relative">
+                      <RoomImage
+                        src={coverImage}
+                        alt={property.name}
+                        containerClassName="aspect-[16/9] w-full bg-gray-100"
+                      />
+                      <div className="pointer-events-none absolute left-3 top-3">
+                        <PropertyStatusBadge property={property} rooms={roomsHere} size="md" />
                       </div>
                     </div>
-                  </div>
-                </article>
-              );
-            })}
+
+                    <div className="flex flex-1 flex-col p-4 sm:p-5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="truncate text-lg font-bold text-gray-900 sm:text-xl">
+                            {property.name}
+                          </h3>
+                          <p className="mt-0.5 flex items-center gap-1 text-sm text-gray-500">
+                            <MapPin className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{property.location || 'Kisii'}</span>
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-xs font-semibold text-gray-500">
+                          {stats.total} room{stats.total === 1 ? '' : 's'}
+                        </span>
+                      </div>
+
+                      {property.description && (
+                        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-gray-600">
+                          {property.description}
+                        </p>
+                      )}
+
+                      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-gray-50 p-2.5 text-center">
+                        <div>
+                          <p className="text-lg font-bold leading-none text-green-700">{stats.live}</p>
+                          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                            Live rooms
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-lg font-bold leading-none text-gray-900">{stats.occupied}</p>
+                          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                            Occupied
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-lg font-bold leading-none text-amber-600">{stats.pendingApproval}</p>
+                          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                            Pending
+                          </p>
+                        </div>
+                      </div>
+
+                      {status.status === 'offline' && (
+                        <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                          <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>{status.description}</span>
+                        </p>
+                      )}
+                      {status.status === 'pending' && (
+                        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                          {status.description}
+                        </p>
+                      )}
+                      {nextRelistAt !== null && stats.scheduled > 0 && (
+                        <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-sky-800">
+                          <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                          {stats.scheduled} room{stats.scheduled === 1 ? '' : 's'} re-list
+                          {nextRelistAt <= now
+                            ? ' any minute now'
+                            : ` in ${formatCountdown(nextRelistAt - now)}`}
+                        </p>
+                      )}
+
+                      <div className="mt-4 grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
+                        <Button
+                          variant="outline"
+                          onClick={() => shareProperty(property)}
+                          className="h-10 border-gray-200 px-3 text-xs text-gray-700 sm:text-sm"
+                        >
+                          <Share2 className="h-4 w-4" />
+                          Share property
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => copyLink(propertyUrl(property))}
+                          className="h-10 border-gray-200 px-3 text-xs text-gray-700 sm:text-sm"
+                        >
+                          <Copy className="h-4 w-4" />
+                          Copy link
+                        </Button>
+                        <Button
+                          onClick={() => setSelectedProperty(property)}
+                          className="col-span-2 h-10 bg-kisu-green px-3 text-xs text-white hover:bg-kisu-green-dark sm:col-span-1 sm:text-sm"
+                        >
+                          <Building2 className="h-4 w-4" />
+                          Manage property
+                        </Button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
         )}
 
         {/* Sourcer commission + share page */}
@@ -1057,7 +1232,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
 
       {/* Property detail */}
       <Dialog open={!!selectedProperty} onOpenChange={(open) => { if (!open) setSelectedProperty(null); }}>
-        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
           {selectedProperty && (
             <>
               <DialogHeader>
@@ -1069,15 +1244,24 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
 
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  {!selectedProperty.verification ? (
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">Pending admin approval</span>
-                  ) : selectedProperty.pending_review ? (
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">New rule/photo edits pending</span>
-                  ) : (
-                    <span className="rounded-full border border-green-200 bg-green-50 px-2 py-0.5 font-semibold text-green-700">Live</span>
-                  )}
+                  <PropertyStatusBadge
+                    property={selectedProperty}
+                    rooms={selectedPropertyRooms}
+                    size="md"
+                  />
                   <span className="text-gray-500">{selectedProperty.location || 'Kisii'}</span>
                 </div>
+
+                {!selectedProperty.verification ? (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                    Awaiting admin approval. The property page and its rooms are not public yet.
+                  </p>
+                ) : selectedPropertyStats.live === 0 ? (
+                  <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                    Property not live — no approved, unoccupied room right now. It goes live
+                    automatically as soon as an approved room is vacant.
+                  </p>
+                ) : null}
 
                 {selectedProperty.description && (
                   <p className="text-sm text-gray-700">{selectedProperty.description}</p>
@@ -1086,9 +1270,9 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {[
                     { label: 'Total rooms', value: selectedPropertyStats.total },
-                    { label: 'Unoccupied', value: selectedPropertyStats.unoccupied },
+                    { label: 'Live rooms', value: selectedPropertyStats.live },
                     { label: 'Occupied', value: selectedPropertyStats.occupied },
-                    { label: 'Pending', value: selectedPropertyStats.pending },
+                    { label: 'Pending approval', value: selectedPropertyStats.pendingApproval },
                   ].map((stat) => (
                     <div key={stat.label} className="rounded-lg bg-gray-50 p-2 text-center">
                       <p className="text-lg font-bold leading-none text-gray-900">{stat.value}</p>
@@ -1098,6 +1282,21 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                     </div>
                   ))}
                 </div>
+
+                {selectedPropertyStats.scheduled > 0 && (
+                  <p className="flex items-center gap-1.5 rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
+                    <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {selectedPropertyStats.scheduled} room
+                      {selectedPropertyStats.scheduled === 1 ? '' : 's'} scheduled to return to the
+                      site
+                      {selectedPropertyNextRelist !== null &&
+                        (selectedPropertyNextRelist <= now
+                          ? ' — next one any minute now.'
+                          : ` — next one in ${formatCountdown(selectedPropertyNextRelist - now)}.`)}
+                    </span>
+                  </p>
+                )}
 
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -1119,9 +1318,14 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                       Share
                     </Button>
                   </div>
-                  {!selectedProperty.verification && (
+                  {!selectedProperty.verification ? (
                     <p className="mt-1 text-[11px] text-amber-600">The link will work after an admin approves the property page.</p>
-                  )}
+                  ) : selectedPropertyStats.live === 0 ? (
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      This property is not live yet. Renters opening the link see “Property not live”
+                      until an approved room is vacant.
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>

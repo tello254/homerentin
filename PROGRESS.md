@@ -4,25 +4,38 @@ _Last updated: 2026-12-20_
 
 ## Latest shipped
 
-- **Locked account niches (DB-enforced)**
+- **Room availability lifecycle + delayed re-listing (DB-enforced)**
+  - Approved rooms: taking a room off the site (occupied / pending / maintenance) is immediate. Returning an approved hidden room as vacant keeps it hidden and sets `go_live_at` 90–120 minutes in the future.
+  - `set_room_status` and `manager_update_room` RPCs enforce these rules; `rooms_sync_go_live_at` trigger keeps schedules consistent on admin direct updates and preserves a pending schedule across non-status edits (e.g. title or price).
+  - `pg_cron` job `homerentin-publish-room-relists` runs `publish_scheduled_room_relists()` every minute to promote due rooms to `vacant` / live.
+  - Unapproved rooms cannot go live early; admin approval publishes a vacant approved room immediately.
+- **Property Offline / Property not live status**
+  - Live visibility unchanged: a room is live only when `verification = true && status = 'vacant'`; a property is live only when verified and it has at least one live room.
+  - Shared `PropertyStatusBadge` shows `Pending` / `Offline` / `Live` (+ optional `Edits pending`). Public property page unavailable state explains `Property not live`.
+  - Manager and admin dashboards show offline notices, live/occupied/pending room stats, and scheduled re-list countdown/info.
+- **Property page dropdown filters with dynamic price bands**
+  - Replaced room-type chips and fixed price bands with Radix Select dropdowns for room type and price range.
+  - Room type options come from types present in the property; price bands are derived from the actual uploaded room prices, split into up to three contiguous inclusive bands (exact label for a single price).
+- **Manager dashboard spacious property cards**
+  - Main layout widened to `max-w-5xl`; properties render as responsive two-column cover-image cards with live/occupied/pending stats and clear `Share property`, `Copy link`, and `Manage property` buttons.
+  - Property details dialog shows status badge, share section, offline explanation, scheduled re-list info, and shared facilities.
+  - Room cards show Live / Pending / Re-list scheduled / Hidden badges, countdowns, `Cancel re-list`, `Mark occupied` / `Mark vacant`, with toasts matching the lifecycle rules.
+  - Manager room edits go through `manager_update_room` and omit unchanged status; lifecycle hints explain immediate takedown and delayed re-list.
+- **Previous release: locked account niches (DB-enforced)**
   - Added `users.manager_role` (`sourcer` | `owner`) with a CHECK constraint, one-time backfill, `BEFORE UPDATE` lock trigger, and `set_manager_role` RPC.
   - Backfill: existing property owners (e.g. `moses xavier`) → `owner`; accounts with no properties/sourced rooms stay unset and choose once in Manager.
   - Chooser copy now states the choice is permanent and one account is allowed per device; dashboard header shows a lock badge and no longer has a “Switch to …” button.
   - Account page shows the locked role badge; `/u/:username` sends owner accounts to their `/manager/:username` portfolio.
-- **One identity per device (best-effort)**
+- **Previous release: one identity per device (best-effort)**
   - Client computes and caches a SHA-256 device fingerprint; only the hash is sent to Supabase.
   - Added `device_locks` (RLS enabled, grants revoked from `anon`/`authenticated`), `claim_device` RPC, and new `create_user(..., p_device_hash)`.
   - Sign-up blocks a device already linked to another account; sign-in claims the device and rejects a conflicting account. Fingerprint/claim failures are best-effort and never lock out a valid login.
   - Legacy 4-argument `create_user` calls remain compatible through the default argument; frontend keeps migration-pending fallbacks.
-- **Shareable manager, property and room links**
+- **Previous release: shareable manager, property and room links**
   - New public portfolio page `/manager/:username` lists only verified properties with at least one verified vacant room, with cover photo, vacant count, room types, starting price, and a Share page button.
   - Manager Dashboard: portfolio share card for property managers, sourced-listings share card for sourcers, Share property / Copy link actions on property cards, Share button on live rooms, and Share in the property details dialog.
   - Property page hero has a Share button; room page header has a Share room button. Uses Web Share API with clipboard fallback.
-- **Public property room filters**
-  - “Available rooms” now has room-type chips derived from present types plus price bands (Under KES 5,000 / KES 5,000–10,000 / Over KES 10,000), filtered count, Clear filters, and a no-match state.
-- **Manager Dashboard layout fix**
-  - Statistical cards no longer overlap the green header in sourcer or property-manager views (header `pb-6`, stat grid in an `mt-5` container).
-- **Shared facilities galleries (previous release `f96c680`)**
+- **Previous release: shared facilities galleries (`f96c680`)**
   - Reusable one-at-a-time gallery and full-size lightbox with captions, arrows, dots, swipe and keyboard navigation.
   - Public property hero cycles shared-facility photos every 4 seconds with a slow fade, caption chip, arrows, counter, and full-size viewer.
   - Manager property details use the new shared-facilities gallery.
@@ -38,6 +51,10 @@ _Last updated: 2026-12-20_
 
 ## Database migration
 
+- `add_delayed_room_relisting.sql` applied to Supabase project `cmeqhzuagqjqamgmbutx` on 2026-12-20 via the Management API.
+  - Added `rooms.go_live_at` + partial index, `next_room_go_live_at()`, `set_room_status()`, `manager_update_room()`, `sync_room_go_live_at()` trigger, and `publish_scheduled_room_relists()`.
+  - `pg_cron` job `homerentin-publish-room-relists` runs every minute; run history shows successful runs.
+  - `NOTIFY pgrst` reloads the PostgREST schema cache.
 - `add_manager_roles_and_device_locks.sql` applied to Supabase project `cmeqhzuagqjqamgmbutx` on 2026-12-20 via the Management API.
 - Backfill result: `moses xavier` → `owner`; the other 4 accounts remain `NULL` until they choose.
 - New RPCs: `set_manager_role`, `claim_device`, and 5-argument `create_user` (old 4-argument overload dropped; 4 named args still resolve via `p_device_hash` default).
@@ -45,10 +62,13 @@ _Last updated: 2026-12-20_
 
 ## Verification
 
-- `npx tsc --noEmit`: passed.
-- `npm run build`: passed; SEO generator found 10 verified rooms, 1 property, and wrote 18 URLs.
-- ESLint on touched files: no new issues; pre-existing `no-explicit-any` errors remain in `App.tsx`, `AuthPage.tsx`, `useSupabase.ts`, `supabase.ts`, and `Index.tsx`.
-- Live RPC verification (temporary accounts cleaned up afterward; 7 groups passed):
+- `./node_modules/.bin/tsc --noEmit`: passed.
+- Pure helper tests (`roomFilters.ts`, `propertyStatus.ts`): all price-band, room-type, live/offline status, stats, countdown, and cover-image assertions passed.
+- Live RPC lifecycle test (`test_relists.mjs`): all assertions passed with temp rows cleaned up — immediate approved takedown, 90–120 min relist schedule, repeat-tap schedule stability, cancel relist, due promotion, unverified → admin approval goes live immediately, manager field edit and title-only edit preserve schedule, saving vacant while scheduled keeps schedule, admin direct vacate/status changes clear schedule, non-status direct edit preserves schedule, public visibility filtering, invalid status rejection, unverified scheduled rows skipped by promotion.
+- `npm run build`: passed; SEO generator found 11 verified rooms and 2 verified properties with active rooms, and wrote 20 URLs.
+- Built bundle contains `Property not live`, `Share property`, `Copy link`, `Manage property`, `Cancel re-list`, `Re-list scheduled`, and `All prices`.
+- ESLint on touched files: no new issues; 9 pre-existing `no-explicit-any` errors remain in `RoomEditModal.tsx` and `supabase.ts`.
+- Previous release live RPC verification (temporary accounts cleaned up afterward; 7 groups passed):
   - owner role idempotent; owner→sourcer, invalid role, and missing user rejected;
   - DB trigger blocks direct REST owner→sourcer update;
   - `create_user` links device and rejects duplicate-device signup;
@@ -63,14 +83,20 @@ _Last updated: 2026-12-20_
 
 ## Key files
 
+- `add_delayed_room_relisting.sql`
 - `add_manager_roles_and_device_locks.sql`
+- `src/lib/roomFilters.ts`
+- `src/lib/propertyStatus.ts`
+- `src/components/PropertyStatusBadge.tsx`
 - `src/lib/deviceFingerprint.ts`
 - `src/lib/share.ts`
 - `src/lib/supabase.ts`
 - `src/hooks/useSupabase.ts`
+- `src/components/RoomEditModal.tsx`
 - `src/components/AuthPage.tsx`
 - `src/components/AccountPage.tsx`
 - `src/pages/ManagerDashboard.tsx`
+- `src/pages/AdminDashboard.tsx`
 - `src/pages/ManagerPage.tsx`
 - `src/pages/PropertyPage.tsx`
 - `src/pages/RoomPage.tsx`
@@ -83,5 +109,5 @@ _Last updated: 2026-12-20_
 
 ## Open items
 
-- Smoke test the deployed Netlify build on a phone: property room filters, manager dashboard stat cards, share sheets, `/manager/:username`, niche chooser locking, and the device gate.
+- Smoke test the deployed Netlify build on a phone: property room dropdown filters and dynamic price bands, manager dashboard property cards, room occupancy/re-list countdown and cancel actions, offline property status, share sheets, `/manager/:username`, niche chooser locking, and the device gate.
 - Optional cleanup of pre-existing `no-explicit-any` ESLint errors in older code.

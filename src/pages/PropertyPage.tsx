@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, MapPin, MessageCircle, Share2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,54 +9,20 @@ import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
 import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import RoomCard from '@/components/RoomCard';
 import RoomModal from '@/components/RoomModal';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  ALL_PRICES_BAND,
+  buildPriceBands,
+  filterRoomsByTypeAndPrice,
+  getRoomTypeOptions,
+} from '@/lib/roomFilters';
 import { shareLink, siteUrl } from '@/lib/share';
-
-type PriceBand = 'all' | 'under-5000' | '5000-10000' | 'over-10000';
-
-const ROOM_TYPE_LABELS: Record<string, string> = {
-  bedsitter: 'Bedsitter',
-  single: 'Single',
-  apartment: 'Apartment',
-  studio: 'Studio',
-  shared: 'Shared',
-};
-
-const PRICE_BANDS: { id: PriceBand; label: string }[] = [
-  { id: 'all', label: 'All prices' },
-  { id: 'under-5000', label: 'Under KES 5,000' },
-  { id: '5000-10000', label: 'KES 5,000–10,000' },
-  { id: 'over-10000', label: 'Over KES 10,000' },
-];
-
-const matchesPriceBand = (price: number, band: PriceBand) => {
-  if (band === 'under-5000') return price < 5000;
-  if (band === '5000-10000') return price >= 5000 && price <= 10000;
-  if (band === 'over-10000') return price > 10000;
-  return true;
-};
-
-const FilterChip = ({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) => (
-  <button
-    type="button"
-    aria-pressed={active}
-    onClick={onClick}
-    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-      active
-        ? 'border-kisu-green bg-kisu-green text-white shadow-sm'
-        : 'border-gray-200 bg-white text-gray-600 hover:border-kisu-green/40 hover:text-kisu-green'
-    }`}
-  >
-    {children}
-  </button>
-);
 
 const PropertyPage = () => {
   const { slug = '' } = useParams();
@@ -71,7 +37,7 @@ const PropertyPage = () => {
   const [heroViewerOpen, setHeroViewerOpen] = useState(false);
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
   const [roomTypeFilter, setRoomTypeFilter] = useState('all');
-  const [priceFilter, setPriceFilter] = useState<PriceBand>('all');
+  const [priceFilter, setPriceFilter] = useState('all');
 
   useEffect(() => {
     let cancelled = false;
@@ -134,21 +100,18 @@ const PropertyPage = () => {
     [rooms]
   );
 
-  const roomTypeOptions = useMemo(() => {
-    const present = new Set(rooms.map((room) => room.room_type).filter(Boolean));
-    const known = Object.keys(ROOM_TYPE_LABELS).filter((type) => present.has(type));
-    const extras = Array.from(present).filter((type) => !ROOM_TYPE_LABELS[type]);
-    return [...known, ...extras];
-  }, [rooms]);
+  const roomTypeOptions = useMemo(() => getRoomTypeOptions(rooms), [rooms]);
+
+  // Price dropdown options are derived from this property's uploaded prices.
+  const priceBands = useMemo(() => buildPriceBands(rooms), [rooms]);
+  const activePriceBand = useMemo(
+    () => priceBands.find((band) => band.id === priceFilter) ?? ALL_PRICES_BAND,
+    [priceBands, priceFilter]
+  );
 
   const filteredRooms = useMemo(
-    () =>
-      rooms.filter(
-        (room) =>
-          (roomTypeFilter === 'all' || room.room_type === roomTypeFilter) &&
-          matchesPriceBand(Number(room.price) || 0, priceFilter)
-      ),
-    [rooms, roomTypeFilter, priceFilter]
+    () => filterRoomsByTypeAndPrice(rooms, roomTypeFilter, activePriceBand),
+    [rooms, roomTypeFilter, activePriceBand]
   );
 
   const filtersActive = roomTypeFilter !== 'all' || priceFilter !== 'all';
@@ -264,9 +227,9 @@ const PropertyPage = () => {
 
         {unavailable && (
           <div className="mx-auto max-w-xl py-16 text-center">
-            <h1 className="mb-2 text-2xl font-bold text-gray-900">No available rooms</h1>
+            <h1 className="mb-2 text-2xl font-bold text-gray-900">Property not live</h1>
             <p className="mb-4 text-gray-600">
-              This property has no unoccupied rooms right now, so it is not being shown publicly.
+              This property is offline right now because it has no unoccupied approved rooms.
               Check back soon or browse other homes.
             </p>
             <Link
@@ -480,43 +443,63 @@ const PropertyPage = () => {
                 </span>
               </div>
 
-              <div className="mb-4 space-y-2.5 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm sm:p-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+              <div className="mb-4 grid gap-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end sm:p-4">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="property-room-type-filter"
+                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                  >
                     Room type
-                  </span>
-                  <FilterChip active={roomTypeFilter === 'all'} onClick={() => setRoomTypeFilter('all')}>
-                    All
-                  </FilterChip>
-                  {roomTypeOptions.map((type) => (
-                    <FilterChip
-                      key={type}
-                      active={roomTypeFilter === type}
-                      onClick={() => setRoomTypeFilter(type)}
+                  </label>
+                  <Select value={roomTypeFilter} onValueChange={setRoomTypeFilter}>
+                    <SelectTrigger
+                      id="property-room-type-filter"
+                      className="h-11 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
+                      aria-label="Filter rooms by room type"
                     >
-                      {ROOM_TYPE_LABELS[type] || type.charAt(0).toUpperCase() + type.slice(1)}
-                    </FilterChip>
-                  ))}
+                      <SelectValue placeholder="All room types" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All room types</SelectItem>
+                      {roomTypeOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-                    Price
-                  </span>
-                  {PRICE_BANDS.map((band) => (
-                    <FilterChip
-                      key={band.id}
-                      active={priceFilter === band.id}
-                      onClick={() => setPriceFilter(band.id)}
+
+                <div className="min-w-0">
+                  <label
+                    htmlFor="property-price-filter"
+                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                  >
+                    Price range
+                  </label>
+                  <Select value={priceFilter} onValueChange={setPriceFilter}>
+                    <SelectTrigger
+                      id="property-price-filter"
+                      className="h-11 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
+                      aria-label="Filter rooms by price range"
                     >
-                      {band.label}
-                    </FilterChip>
-                  ))}
+                      <SelectValue placeholder="All prices" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {priceBands.map((band) => (
+                        <SelectItem key={band.id} value={band.id}>
+                          {band.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
+
                 {filtersActive && (
                   <button
                     type="button"
                     onClick={clearRoomFilters}
-                    className="text-xs font-semibold text-kisu-green underline-offset-2 hover:underline"
+                    className="h-11 rounded-xl px-3 text-sm font-semibold text-kisu-green underline-offset-2 hover:bg-green-50 hover:underline"
                   >
                     Clear filters
                   </button>

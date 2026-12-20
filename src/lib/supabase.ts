@@ -83,6 +83,8 @@ export interface Room {
   distance_from_campus: string
   verification: boolean
   status: 'vacant' | 'occupied' | 'pending' | 'maintenance'
+  /** Set when an approved, hidden room is scheduled to return as vacant. */
+  go_live_at?: string | null
   room_type: 'bedsitter' | 'single' | 'apartment' | 'studio' | 'shared'
   location: string
   payment_type: 'monthly' | 'quarterly' | 'semester' | 'yearly'
@@ -235,7 +237,7 @@ export const roomsApi = {
     return { data, error: null }
   },
 
-  // Update a room (admin only)
+  // Update a room (admin direct update: edits and status changes apply immediately).
   async updateRoom(id: string, updates: Partial<Room>) {
     const { data, error } = await supabase
       .from('rooms')
@@ -244,6 +246,33 @@ export const roomsApi = {
       .select()
       .single()
     return { data, error }
+  },
+
+  // Room availability change through the lifecycle RPC:
+  //   * taking an approved room off the site (anything other than vacant) is immediate;
+  //   * returning an approved room as vacant schedules it 90-120 minutes out
+  //     (status stays hidden and go_live_at is set) so it cannot go live early;
+  //   * unapproved rooms update directly; admin approval publishes a vacant
+  //     room immediately.
+  async setRoomStatus(id: string, status: Room['status']) {
+    const { data, error } = await supabase.rpc('set_room_status', {
+      p_room_id: id,
+      p_status: status,
+    })
+    const room = Array.isArray(data) ? (data[0] as Room | undefined) : (data as Room | null)
+    return { data: room ?? null, error }
+  },
+
+  // Manager edit form: saves the room fields and applies the same delayed
+  // re-list / immediate takedown rules to any status change. Manager requests
+  // cannot change verification, room_id, user_phone or position.
+  async managerUpdateRoom(id: string, changes: Partial<Room>) {
+    const { data, error } = await supabase.rpc('manager_update_room', {
+      p_room_id: id,
+      p_changes: changes,
+    })
+    const room = Array.isArray(data) ? (data[0] as Room | undefined) : (data as Room | null)
+    return { data: room ?? null, error }
   },
 
   // Delete a room (admin only)

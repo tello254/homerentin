@@ -23,6 +23,14 @@ import { roomsApi, propertiesApi } from '@/lib/supabase';
 import type { Room, Property } from '@/lib/supabase';
 import RoomEditModal from '@/components/RoomEditModal';
 import RoomImage from '@/components/RoomImage';
+import PropertyStatusBadge from '@/components/PropertyStatusBadge';
+import {
+  formatRelistClock,
+  formatRelistCountdown,
+  getPropertyRoomStats,
+  getPropertyStatus,
+  getRoomRelistState,
+} from '@/lib/propertyStatus';
 import { useNavigate } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable, type DropResult } from 'react-beautiful-dnd';
 
@@ -148,7 +156,15 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
       if (error) throw error;
       await fetchProperties();
       setReviewingProperty(null);
-      alert('Property page approved and live. Rooms still need their own approval.');
+      const hasLiveRoom = rooms.some(
+        (room) =>
+          room.property_id === property.id && room.verification && room.status === 'vacant'
+      );
+      alert(
+        hasLiveRoom
+          ? 'Property page approved and live.'
+          : 'Property page approved. It stays Offline until it has an approved, unoccupied room.'
+      );
     } catch (err) {
       console.error('Failed to approve property:', err);
       alert('Failed to approve property');
@@ -248,16 +264,15 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     [reviewingProperty, rooms]
   );
 
-  const reviewPropertyStats = useMemo(() => {
-    return {
-      total: reviewPropertyRooms.length,
-      unoccupied: reviewPropertyRooms.filter(
-        (room) => room.status === 'vacant' && room.verification
-      ).length,
-      occupied: reviewPropertyRooms.filter((room) => room.status === 'occupied').length,
-      pending: reviewPropertyRooms.filter((room) => !room.verification).length,
-    };
-  }, [reviewPropertyRooms]);
+  const reviewPropertyStats = useMemo(
+    () => getPropertyRoomStats(reviewPropertyRooms),
+    [reviewPropertyRooms]
+  );
+
+  const reviewPropertyStatus = useMemo(
+    () => (reviewingProperty ? getPropertyStatus(reviewingProperty, reviewPropertyRooms) : null),
+    [reviewingProperty, reviewPropertyRooms]
+  );
 
   const handleEditRoom = (room: Room) => {
     setSelectedRoom(room);
@@ -284,12 +299,20 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     }
   };
 
-  const handleApproveRoom = async (roomId: string) => {
+  const handleApproveRoom = async (room: Room) => {
     try {
-      await roomsApi.updateRoom(roomId, { verification: true });
+      // Admin approval is immediate: a vacant room goes live right away, while
+      // an unapproved room set to occupied/pending waits until it is vacant.
+      const { error } = await roomsApi.updateRoom(room.id, { verification: true });
+      if (error) throw error;
       await fetchRooms();
-      alert('Room approved and now visible to users!');
+      alert(
+        room.status === 'vacant'
+          ? 'Room approved and live now!'
+          : 'Room approved. It will go live as soon as it is marked vacant.'
+      );
     } catch (err) {
+      console.error('Failed to approve room:', err);
       alert('Failed to approve room.');
     }
   };
@@ -579,13 +602,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
               <div className="grid gap-3 md:grid-cols-2">
                 {filteredProperties.map((property) => {
                   const roomsHere = rooms.filter((room) => room.property_id === property.id);
-                  const unoccupiedHere = roomsHere.filter(
-                    (room) => room.verification && room.status === 'vacant'
-                  ).length;
-                  const occupiedHere = roomsHere.filter(
-                    (room) => room.status === 'occupied'
-                  ).length;
-                  const pendingHere = roomsHere.filter((room) => !room.verification).length;
+                  const statsHere = getPropertyRoomStats(roomsHere);
                   return (
                     <div
                       key={property.id}
@@ -597,27 +614,32 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                         containerClassName="h-16 w-20 shrink-0 rounded-md"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-start gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <p className="truncate font-semibold text-gray-900">{property.name}</p>
-                          {property.verification && !property.pending_review && (
-                            <Badge className="bg-green-600 text-white">Live</Badge>
-                          )}
-                          {!property.verification && (
-                            <Badge className="bg-amber-500 text-white">New</Badge>
-                          )}
-                          {property.verification && property.pending_review && (
-                            <Badge className="bg-amber-500 text-white">Edits</Badge>
-                          )}
+                          <PropertyStatusBadge property={property} rooms={roomsHere} />
                         </div>
                         <p className="truncate text-xs text-gray-500">
                           {property.location || 'Kisii'}
                         </p>
                         <p className="truncate text-xs text-gray-500">{property.user_phone}</p>
                         <p className="mt-1 text-xs font-medium text-gray-700">
-                          {roomsHere.length} room{roomsHere.length === 1 ? '' : 's'} ·{' '}
-                          {unoccupiedHere} unoccupied · {occupiedHere} occupied
-                          {pendingHere > 0 ? ` · ${pendingHere} pending approval` : ''}
+                          {statsHere.total} room{statsHere.total === 1 ? '' : 's'} · {statsHere.live}{' '}
+                          live · {statsHere.occupied} occupied
+                          {statsHere.pendingApproval > 0
+                            ? ` · ${statsHere.pendingApproval} pending approval`
+                            : ''}
                         </p>
+                        {property.verification && statsHere.live === 0 && (
+                          <p className="mt-1 rounded-md bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700">
+                            Property not live — no unoccupied approved room.
+                          </p>
+                        )}
+                        {statsHere.scheduled > 0 && (
+                          <p className="mt-1 text-[11px] font-medium text-sky-700">
+                            {statsHere.scheduled} room{statsHere.scheduled === 1 ? '' : 's'} scheduled
+                            to re-list.
+                          </p>
+                        )}
                         <div className="mt-1 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
@@ -785,6 +807,17 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                                           Pending approval
                                         </Badge>
                                       )}
+                                      {getRoomRelistState(room) === 'scheduled' && (
+                                        <Badge
+                                          className="bg-sky-100 text-xs text-sky-800"
+                                          title={formatRelistCountdown(room.go_live_at)}
+                                        >
+                                          Re-lists
+                                          {formatRelistClock(room.go_live_at)
+                                            ? ` around ${formatRelistClock(room.go_live_at)}`
+                                            : ' soon'}
+                                        </Badge>
+                                      )}
                                       {room.wifi && (
                                         <Badge variant="outline" className="text-xs">
                                           WiFi
@@ -815,7 +848,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                                         <Button
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            handleApproveRoom(room.id);
+                                            handleApproveRoom(room);
                                           }}
                                           size="sm"
                                           variant="default"
@@ -861,7 +894,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
           if (!open) setReviewingProperty(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           {reviewingProperty && (
             <>
               <DialogHeader>
@@ -869,23 +902,31 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
               </DialogHeader>
               <div className="space-y-4">
                 <div className="text-sm text-gray-600">
-                  <p>{reviewingProperty.location || 'Kisii'}</p>
-                  <p className="font-mono text-xs">{reviewingProperty.user_phone}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <PropertyStatusBadge
+                      property={reviewingProperty}
+                      rooms={reviewPropertyRooms}
+                      size="md"
+                    />
+                    <span>{reviewingProperty.location || 'Kisii'}</span>
+                  </div>
+                  <p className="mt-1 font-mono text-xs">{reviewingProperty.user_phone}</p>
                   <p className="mt-1 text-xs">
-                    {reviewingProperty.verification
-                      ? reviewingProperty.pending_review
-                        ? 'Approved property with new edits waiting for review'
-                        : 'Live property page'
-                      : 'New property page awaiting approval'}
+                    {reviewPropertyStatus?.status === 'pending'
+                      ? 'New property page awaiting approval'
+                      : reviewPropertyStatus?.status === 'offline'
+                        ? 'Approved property, but not live while it has no unoccupied approved room'
+                        : 'Live property page'}
+                    {reviewPropertyStatus?.hasPendingEdits ? ' — new edits waiting for review' : ''}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {[
                     { label: 'Rooms', value: reviewPropertyStats.total },
-                    { label: 'Unoccupied', value: reviewPropertyStats.unoccupied },
+                    { label: 'Live rooms', value: reviewPropertyStats.live },
                     { label: 'Occupied', value: reviewPropertyStats.occupied },
-                    { label: 'Pending rooms', value: reviewPropertyStats.pending },
+                    { label: 'Pending rooms', value: reviewPropertyStats.pendingApproval },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg bg-gray-50 p-2 text-center">
                       <p className="text-lg font-bold leading-none text-gray-900">
@@ -898,6 +939,14 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                   ))}
                 </div>
 
+                {reviewPropertyStats.scheduled > 0 && (
+                  <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
+                    {reviewPropertyStats.scheduled} room
+                    {reviewPropertyStats.scheduled === 1 ? '' : 's'} scheduled to re-list
+                    automatically (90–120 minutes after being marked vacant).
+                  </p>
+                )}
+
                 {reviewingProperty.description && (
                   <p className="text-sm text-gray-700">{reviewingProperty.description}</p>
                 )}
@@ -907,7 +956,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     <p className="text-sm font-semibold text-gray-900">
                       Rooms in this property ({reviewPropertyRooms.length})
                     </p>
-                    {reviewPropertyStats.pending > 0 && (
+                    {reviewPropertyStats.pendingApproval > 0 && (
                       <span className="text-[11px] font-medium text-amber-700">
                         Approve each room separately
                       </span>
@@ -949,13 +998,24 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                               >
                                 {room.verification ? 'Room verified' : 'Room pending approval'}
                               </Badge>
+                              {getRoomRelistState(room) === 'scheduled' && (
+                                <Badge
+                                  className="bg-sky-100 text-sky-800"
+                                  title={formatRelistCountdown(room.go_live_at)}
+                                >
+                                  Re-lists
+                                  {formatRelistClock(room.go_live_at)
+                                    ? ` around ${formatRelistClock(room.go_live_at)}`
+                                    : ' soon'}
+                                </Badge>
+                              )}
                             </div>
                           </div>
                           {!room.verification && (
                             <Button
                               size="sm"
                               className="h-7 shrink-0 bg-green-600 px-2 text-xs text-white hover:bg-green-700"
-                              onClick={() => handleApproveRoom(room.id)}
+                              onClick={() => handleApproveRoom(room)}
                             >
                               Approve room
                             </Button>

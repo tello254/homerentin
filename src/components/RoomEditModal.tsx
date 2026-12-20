@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { roomsApi, storageApi, type Room } from '@/lib/supabase';
+import { formatRelistCountdown } from '@/lib/propertyStatus';
 import { Switch } from '@/components/ui/switch';
 import { Select } from '@/components/ui/select';
 import { Trash2, Plus, Upload, X, Camera, Share2, Check } from 'lucide-react';
@@ -300,12 +301,28 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
         }
         console.log('Room created successfully:', data);
       } else if (room) {
-        const { data, error } = await roomsApi.updateRoom(room.id, roomData);
-        if (error) {
-          console.error('Update room error:', error);
-          throw new Error(error.message || 'Failed to update room');
+        if (userMode) {
+          // Manager edits go through the lifecycle RPC: non-status fields save
+          // normally, taking a room off the site is immediate, and returning an
+          // approved room as vacant is scheduled 90-120 minutes out.
+          const changes: Partial<Room> = { ...roomData };
+          if (form.status === room.status) delete changes.status;
+
+          const { data, error } = await roomsApi.managerUpdateRoom(room.id, changes);
+          if (error) {
+            console.error('Update room error:', error);
+            throw new Error(error.message || 'Failed to update room');
+          }
+          console.log('Room updated successfully:', data);
+        } else {
+          // Admin edits apply immediately, including status changes.
+          const { data, error } = await roomsApi.updateRoom(room.id, roomData);
+          if (error) {
+            console.error('Update room error:', error);
+            throw new Error(error.message || 'Failed to update room');
+          }
+          console.log('Room updated successfully:', data);
         }
-        console.log('Room updated successfully:', data);
       }
       notifyRoomsUpdated();
       onSave(roomData);
@@ -319,6 +336,38 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
 
   // Show uploader phone if present (user upload)
   const uploaderPhone = (room && (room as any).user_phone) || form.user_phone || '';
+
+  // Show the lifecycle rules right where managers choose a room status.
+  const statusHint = (() => {
+    if (!userMode) return null;
+
+    if (isCreateMode) {
+      return 'New rooms are reviewed by an admin. Once approved, a vacant room goes live immediately.';
+    }
+    if (!room) return null;
+
+    if (!room.verification) {
+      return 'This room is awaiting admin approval. Once approved, a vacant room goes live immediately.';
+    }
+
+    if (form.status === room.status) {
+      if (room.go_live_at && room.status !== 'vacant') {
+        return `Scheduled to return to the site — ${formatRelistCountdown(room.go_live_at)}. Editing other details keeps this time.`;
+      }
+      return form.status === 'vacant'
+        ? 'This room is live. Changing it to occupied, pending or maintenance hides it immediately.'
+        : 'Taking this room off the site is immediate. Marking it vacant later starts a 90–120 minute re-list wait.';
+    }
+
+    if (form.status === 'vacant') {
+      if (room.go_live_at) {
+        return `This room is already scheduled to return — ${formatRelistCountdown(room.go_live_at)}. Saving keeps that time.`;
+      }
+      return 'Approved rooms return to the site 90–120 minutes after you mark them vacant. Until then, the room stays hidden.';
+    }
+
+    return 'Taking an approved room off the site happens immediately.';
+  })();
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -421,6 +470,9 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
                 <option value="pending">Pending</option>
                 <option value="maintenance">Maintenance</option>
               </select>
+              {statusHint && (
+                <p className="mt-1 text-[11px] leading-snug text-gray-500">{statusHint}</p>
+              )}
             </div>
             <div>
               <Label>Payment Type</Label>
