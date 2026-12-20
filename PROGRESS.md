@@ -59,7 +59,7 @@ _Last updated: 2026-12-20_
   - Post-cleanup database state: 5 users, 0 device locks.
 - Share/fingerprint helper tests: 7 Web Share/clipboard/cancel/fallback cases plus SHA-256 fingerprint caching passed.
 - Runtime browser smoke test: not run yet (no Chromium/Playwright on device).
-- Netlify deploy and live route check: pending push.
+- Netlify deploy: live for commit `2c4dcfa`; new app shell `assets/index-CdydiN8K.js` is serving. `/`, `/manager/moses%20xavier`, `/u/moses%20xavier`, `/room/0321344`, `/property/save-ways-apartments`, and `/sitemap.xml` return 200, and deployed chunks contain the new feature strings. Pre-existing `/room/...` and `/property/...` URLs 301 to trailing-slash prerendered pages.
 
 ## Key files
 
