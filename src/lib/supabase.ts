@@ -13,6 +13,40 @@ console.log('Supabase Anon Key:', supabaseAnonKey ? '***' + supabaseAnonKey.slic
 export const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 // Database types
+export type ManagerRole = 'sourcer' | 'owner'
+
+export interface ManagerProfile {
+  id: string
+  username: string
+  phone_number: string
+  email?: string | null
+  manager_role?: ManagerRole | null
+}
+
+export const parseManagerRole = (value: unknown): ManagerRole | null =>
+  value === 'sourcer' || value === 'owner' ? value : null
+
+// True when the database has not had add_manager_roles_and_device_locks.sql
+// applied yet, so optional role/device calls can degrade gracefully.
+export function isMissingMigrationError(error: unknown): boolean {
+  if (!error) return false
+  if (typeof error === 'string') {
+    return /could not find the function|schema cache|does not exist/i.test(error)
+  }
+  const e = error as { code?: string; message?: string; details?: string; hint?: string }
+  const text = `${e.message || ''} ${e.details || ''} ${e.hint || ''}`
+  return (
+    e.code === 'PGRST202' ||
+    e.code === 'PGRST203' ||
+    e.code === '42P01' ||
+    e.code === '42703' ||
+    e.code === '42883' ||
+    /could not find the function/i.test(text) ||
+    /schema cache/i.test(text) ||
+    /does not exist/i.test(text)
+  )
+}
+
 export interface PropertyImage {
   url: string
   caption?: string
@@ -473,16 +507,35 @@ export const storageApi = {
 
 export const authApi = {
   // Sign up user
-  async signUp(username: string, phone: string, password: string, email?: string) {
+  async signUp(
+    username: string,
+    phone: string,
+    password: string,
+    email?: string,
+    deviceHash?: string | null
+  ) {
     const usernameError = validateUsername(username)
     if (usernameError) return { data: null, error: usernameError }
 
-    const { data, error } = await supabase.rpc('create_user', {
+    const args: Record<string, unknown> = {
       p_username: username,
       p_phone_number: phone,
       p_password: password,
-      p_email: email
-    })
+      p_email: email ?? null,
+    }
+    if (deviceHash) args.p_device_hash = deviceHash
+
+    const { data, error } = await supabase.rpc('create_user', args)
+    if (error && deviceHash && isMissingMigrationError(error)) {
+      // Migration pending: keep signup working until the SQL is applied.
+      const legacy = await supabase.rpc('create_user', {
+        p_username: username,
+        p_phone_number: phone,
+        p_password: password,
+        p_email: email ?? null,
+      })
+      return { data: legacy.data, error: legacy.error }
+    }
     return { data, error }
   },
 
@@ -542,6 +595,26 @@ export const authApi = {
   }
 }
 
+export const managerApi = {
+  // Locks an account into a niche. Only succeeds while manager_role is null.
+  async setRole(userId: string, role: ManagerRole) {
+    const { data, error } = await supabase.rpc('set_manager_role', {
+      p_user_id: userId,
+      p_role: role,
+    })
+    return { data, error }
+  },
+
+  // Best-effort device fingerprint gate: one identity per device.
+  async claimDevice(userId: string, deviceHash: string) {
+    const { data, error } = await supabase.rpc('claim_device', {
+      p_user_id: userId,
+      p_device_hash: deviceHash,
+    })
+    return { data, error }
+  },
+}
+
 export const bookingsApi = {
   // Get user bookings
   async getUserBookings(userId: string) {
@@ -589,6 +662,28 @@ export const userApi = {
     return { data, error }
   },
 
+  // Role-aware profile lookup. Falls back before the role migration is applied.
+  async getUserProfile(userId: string) {
+    const { data, error } = await supabase
+      .from('users')
+      .select('id,username,phone_number,email,manager_role')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (error && isMissingMigrationError(error)) {
+      const legacy = await supabase
+        .from('users')
+        .select('id,username,phone_number,email')
+        .eq('id', userId)
+        .maybeSingle();
+      return {
+        data: legacy.data ? { ...legacy.data, manager_role: null, _role_column_missing: true } : legacy.data,
+        error: legacy.error,
+      };
+    }
+    return { data, error };
+  },
+
   // Get admin by phone number
   async getAdminByPhone(phone: string) {
     const { data, error } = await supabase
@@ -632,13 +727,25 @@ export const userApi = {
     return { data, error };
   },
 
-  // Public hustler/sourcer page lookup
+  // Public hustler/sourcer + property manager page lookup
   async getUserByUsername(username: string) {
     const { data, error } = await supabase
       .from('users')
-      .select('id,username,phone_number,email')
+      .select('id,username,phone_number,email,manager_role')
       .eq('username', username)
       .maybeSingle();
+
+    if (error && isMissingMigrationError(error)) {
+      const legacy = await supabase
+        .from('users')
+        .select('id,username,phone_number,email')
+        .eq('username', username)
+        .maybeSingle();
+      return {
+        data: legacy.data ? { ...legacy.data, manager_role: null } : legacy.data,
+        error: legacy.error,
+      };
+    }
     return { data, error };
   },
 

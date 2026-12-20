@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin, MessageCircle, Share2, ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
 import { propertiesApi, type Property, type PropertyImage, type Room } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
 import MiniSiteHeader from '@/components/MiniSiteHeader';
@@ -8,6 +9,54 @@ import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
 import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import RoomCard from '@/components/RoomCard';
 import RoomModal from '@/components/RoomModal';
+import { shareLink, siteUrl } from '@/lib/share';
+
+type PriceBand = 'all' | 'under-5000' | '5000-10000' | 'over-10000';
+
+const ROOM_TYPE_LABELS: Record<string, string> = {
+  bedsitter: 'Bedsitter',
+  single: 'Single',
+  apartment: 'Apartment',
+  studio: 'Studio',
+  shared: 'Shared',
+};
+
+const PRICE_BANDS: { id: PriceBand; label: string }[] = [
+  { id: 'all', label: 'All prices' },
+  { id: 'under-5000', label: 'Under KES 5,000' },
+  { id: '5000-10000', label: 'KES 5,000–10,000' },
+  { id: 'over-10000', label: 'Over KES 10,000' },
+];
+
+const matchesPriceBand = (price: number, band: PriceBand) => {
+  if (band === 'under-5000') return price < 5000;
+  if (band === '5000-10000') return price >= 5000 && price <= 10000;
+  if (band === 'over-10000') return price > 10000;
+  return true;
+};
+
+const FilterChip = ({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <button
+    type="button"
+    aria-pressed={active}
+    onClick={onClick}
+    className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+      active
+        ? 'border-kisu-green bg-kisu-green text-white shadow-sm'
+        : 'border-gray-200 bg-white text-gray-600 hover:border-kisu-green/40 hover:text-kisu-green'
+    }`}
+  >
+    {children}
+  </button>
+);
 
 const PropertyPage = () => {
   const { slug = '' } = useParams();
@@ -21,6 +70,8 @@ const PropertyPage = () => {
   const [heroIndex, setHeroIndex] = useState(0);
   const [heroViewerOpen, setHeroViewerOpen] = useState(false);
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
+  const [roomTypeFilter, setRoomTypeFilter] = useState('all');
+  const [priceFilter, setPriceFilter] = useState<PriceBand>('all');
 
   useEffect(() => {
     let cancelled = false;
@@ -29,6 +80,8 @@ const PropertyPage = () => {
     setUnavailable(false);
     setProperty(null);
     setRooms([]);
+    setRoomTypeFilter('all');
+    setPriceFilter('all');
 
     // One request returns the property and its rooms, so the hero photo can
     // start downloading immediately instead of waiting for a second query.
@@ -80,6 +133,44 @@ const PropertyPage = () => {
     () => (rooms.length > 0 ? Math.min(...rooms.map((room) => room.price)) : 0),
     [rooms]
   );
+
+  const roomTypeOptions = useMemo(() => {
+    const present = new Set(rooms.map((room) => room.room_type).filter(Boolean));
+    const known = Object.keys(ROOM_TYPE_LABELS).filter((type) => present.has(type));
+    const extras = Array.from(present).filter((type) => !ROOM_TYPE_LABELS[type]);
+    return [...known, ...extras];
+  }, [rooms]);
+
+  const filteredRooms = useMemo(
+    () =>
+      rooms.filter(
+        (room) =>
+          (roomTypeFilter === 'all' || room.room_type === roomTypeFilter) &&
+          matchesPriceBand(Number(room.price) || 0, priceFilter)
+      ),
+    [rooms, roomTypeFilter, priceFilter]
+  );
+
+  const filtersActive = roomTypeFilter !== 'all' || priceFilter !== 'all';
+
+  const clearRoomFilters = () => {
+    setRoomTypeFilter('all');
+    setPriceFilter('all');
+  };
+
+  const shareProperty = async () => {
+    if (!property) return;
+    const result = await shareLink({
+      title: `${property.name} — Rooms in ${property.location || 'Kisii'} | HomeRentin`,
+      text: `${property.name} in ${property.location || 'Kisii'}: ${rooms.length} unoccupied room${
+        rooms.length === 1 ? '' : 's'
+      } on HomeRentin.`,
+      url: siteUrl(`/property/${encodeURIComponent(property.public_slug)}`),
+    });
+    if (result === 'shared') toast.success('Property link shared.');
+    else if (result === 'copied') toast.success('Property link copied to clipboard.');
+    else if (result === 'unavailable') toast.error('Could not share this property link.');
+  };
 
   usePageMeta({
     title: property
@@ -276,6 +367,15 @@ const PropertyPage = () => {
                     </span>
                   </>
                 )}
+
+                <button
+                  type="button"
+                  onClick={shareProperty}
+                  className="absolute left-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition-colors hover:bg-black/75 sm:left-5 sm:top-5"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share
+                </button>
               </div>
 
               <div className="grid grid-cols-3 divide-x border-t border-gray-100">
@@ -375,22 +475,82 @@ const PropertyPage = () => {
                   </p>
                 </div>
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-gray-600 shadow-sm">
-                  {rooms.length} room{rooms.length === 1 ? '' : 's'}
+                  {filtersActive ? `${filteredRooms.length} of ${rooms.length}` : rooms.length} room
+                  {rooms.length === 1 ? '' : 's'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-                {rooms.map((room) => (
-                  <RoomCard
-                    key={room.id}
-                    room={room}
-                    onClick={() => openRoom(room)}
-                    onImageClick={() => openRoom(room)}
-                    showBookmarkButton={false}
-                    isAuthenticated={isAuthenticated}
-                  />
-                ))}
+              <div className="mb-4 space-y-2.5 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm sm:p-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    Room type
+                  </span>
+                  <FilterChip active={roomTypeFilter === 'all'} onClick={() => setRoomTypeFilter('all')}>
+                    All
+                  </FilterChip>
+                  {roomTypeOptions.map((type) => (
+                    <FilterChip
+                      key={type}
+                      active={roomTypeFilter === type}
+                      onClick={() => setRoomTypeFilter(type)}
+                    >
+                      {ROOM_TYPE_LABELS[type] || type.charAt(0).toUpperCase() + type.slice(1)}
+                    </FilterChip>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                    Price
+                  </span>
+                  {PRICE_BANDS.map((band) => (
+                    <FilterChip
+                      key={band.id}
+                      active={priceFilter === band.id}
+                      onClick={() => setPriceFilter(band.id)}
+                    >
+                      {band.label}
+                    </FilterChip>
+                  ))}
+                </div>
+                {filtersActive && (
+                  <button
+                    type="button"
+                    onClick={clearRoomFilters}
+                    className="text-xs font-semibold text-kisu-green underline-offset-2 hover:underline"
+                  >
+                    Clear filters
+                  </button>
+                )}
               </div>
+
+              {filteredRooms.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center">
+                  <p className="font-semibold text-gray-900">No rooms match these filters</p>
+                  <p className="mt-1 text-sm text-gray-500">
+                    Try a different room type or price range.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearRoomFilters}
+                    className="mt-3 rounded-lg bg-kisu-green px-4 py-2 text-sm font-medium text-white hover:bg-kisu-green-dark"
+                  >
+                    Show all rooms
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredRooms.map((room) => (
+                    <RoomCard
+                      key={room.id}
+                      room={room}
+                      onClick={() => openRoom(room)}
+                      onImageClick={() => openRoom(room)}
+                      showBookmarkButton={false}
+                      isAuthenticated={isAuthenticated}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
           </article>
         )}

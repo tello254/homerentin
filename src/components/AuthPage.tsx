@@ -185,18 +185,20 @@ const AuthPage = ({ onLogin }: AuthPageProps) => {
     setIsLoading(true);
     
     try {
-      const result = await signUp(normalizeUsername(signupUsername), normalizePhone(signupPhone), signupPassword);
+      // signUp creates the account, links this device for the fingerprint gate,
+      // and signs the new user in.
+      const result = await signUp(
+        normalizeUsername(signupUsername),
+        normalizePhone(signupPhone),
+        signupPassword
+      );
       
       if (result.error) {
         setError(result.error);
+      } else if (result.data) {
+        onLogin(result.data);
       } else {
-        // After successful signup, sign in with the new credentials
-        const loginResult = await signIn(normalizeUsername(signupUsername), normalizePhone(signupPhone), signupPassword);
-        if (loginResult.error) {
-          setError(loginResult.error);
-        } else {
-          onLogin(loginResult.data);
-        }
+        setError('Your account was created, but signing in failed. Please log in.');
       }
     } catch (err) {
       setError('An unexpected error occurred');
@@ -469,6 +471,12 @@ const AuthPage = ({ onLogin }: AuthPageProps) => {
         </div>
       </div>
       
+      <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs leading-relaxed text-gray-500">
+        One HomeRentin account per device: signing up links this device to your account.
+        After signup you will choose a niche (sourcer or property manager) in Manager —
+        that choice is permanent and cannot be changed later.
+      </p>
+
       <Button
         type="submit"
         className="w-full"

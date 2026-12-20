@@ -155,7 +155,7 @@ const Index = ({ onLogout, onViewModeChange, user }: IndexProps) => {
         if (!user) {
           return <SignInPrompt title="Sign in to manage your properties" />;
         }
-        return <ManagerDashboard userPhone={managerPhone} username={user?.username || ''} />;
+        return <ManagerDashboard userPhone={managerPhone} username={user?.username || ''} userId={user?.id || ''} />;
       default:
         return (
           <>

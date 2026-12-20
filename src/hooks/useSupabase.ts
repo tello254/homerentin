@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { supabase, roomsApi, authApi, bookingsApi, type Room, type Booking } from '@/lib/supabase'
+import { supabase, roomsApi, authApi, bookingsApi, managerApi, type Room, type Booking } from '@/lib/supabase'
+import { getDeviceFingerprint } from '@/lib/deviceFingerprint'
 import type { User as SupabaseUser } from '@supabase/supabase-js'
 
 // Utility to normalize username and phone
@@ -61,16 +62,27 @@ export const useAuth = () => {
 
   const signUp = async (username: string, phone: string, password: string, email?: string) => {
     try {
-      const { data, error } = await authApi.signUp(normalizeUsername(username), normalizePhone(phone), password, email)
-      if (error) throw new Error(typeof error === 'string' ? error : error.message || 'Sign up failed')
-      
-      // If signup successful, automatically sign in
-      if (data?.success) {
-        const signInResult = await signIn(username, phone, password)
-        return signInResult
+      let deviceHash: string | null = null
+      try {
+        deviceHash = await getDeviceFingerprint()
+      } catch {
+        // Fingerprinting is best-effort; signup still works without it.
       }
-      
-      return { data, error: null }
+
+      const normalizedUsername = normalizeUsername(username)
+      const normalizedPhone = normalizePhone(phone)
+      const { data, error } = await authApi.signUp(normalizedUsername, normalizedPhone, password, email, deviceHash)
+      if (error) throw new Error(typeof error === 'string' ? error : error.message || 'Sign up failed')
+
+      // create_user returns a one-row table (array when called through PostgREST).
+      const result = Array.isArray(data) ? data[0] : data
+      if (!result?.success) {
+        return { data: null, error: result?.message || 'Sign up failed' }
+      }
+
+      // create_user already linked this device; sign in to get the stored profile.
+      const signInResult = await signIn(normalizedUsername, normalizedPhone, password)
+      return signInResult
     } catch (err) {
       return { data: null, error: err instanceof Error ? err.message : 'Sign up failed' }
     }
@@ -99,6 +111,28 @@ export const useAuth = () => {
           email: userData.user_email,
           type: 'user'
         }
+
+        // Best-effort device gate: one HomeRentin identity per device.
+        // If the device is linked to another account, block this sign-in.
+        try {
+          const deviceHash = await getDeviceFingerprint()
+          if (deviceHash) {
+            const claim = await managerApi.claimDevice(userInfo.id, deviceHash)
+            if (!claim.error) {
+              const claimRow = Array.isArray(claim.data) ? claim.data[0] : claim.data
+              if (claimRow && claimRow.success === false) {
+                return {
+                  data: null,
+                  error: claimRow.message || 'This device is already linked to another HomeRentin account.'
+                }
+              }
+            }
+            // Missing migration or transient claim errors do not block login.
+          }
+        } catch {
+          // Fingerprinting is best-effort and must never lock out a valid user.
+        }
+
         console.log('✅ User login successful, storing data:', userInfo);
         localStorage.setItem('currentUser', JSON.stringify(userInfo))
         setUser(userInfo)

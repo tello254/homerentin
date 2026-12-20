@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Phone, MessageCircle, Building2 } from 'lucide-react';
+import { MapPin, Phone, MessageCircle, Building2, Share2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { roomsApi, propertiesApi, type Room, type Property } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
 import SourceLink from '@/components/SourceLink';
 import RoomImage from '@/components/RoomImage';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { shareLink, siteUrl } from '@/lib/share';
 
 const RoomPage = () => {
   const { roomId = '' } = useParams();
@@ -117,12 +119,34 @@ const RoomPage = () => {
     window.open(`https://wa.me/254182544098?text=${encodeURIComponent(message)}`, '_blank');
   };
 
+  const shareRoom = async () => {
+    if (!room) return;
+    const result = await shareLink({
+      title: `${room.title} — KES ${room.price.toLocaleString()} | HomeRentin`,
+      text: `${room.title} in ${room.location || 'Kisii'} on HomeRentin.`,
+      url: siteUrl(`/room/${encodeURIComponent(room.room_id)}`),
+    });
+    if (result === 'shared') toast.success('Room link shared.');
+    else if (result === 'copied') toast.success('Room link copied to clipboard.');
+    else if (result === 'unavailable') toast.error('Could not share this room link.');
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-kisu-green text-white px-4 py-3">
+      <header className="flex items-center justify-between gap-3 bg-kisu-green px-4 py-3 text-white">
         <Link to="/" className="text-sm font-medium underline-offset-2 hover:underline">
           All rooms
         </Link>
+        {room && (
+          <button
+            type="button"
+            onClick={shareRoom}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            Share room
+          </button>
+        )}
       </header>
       <main className="max-w-2xl mx-auto px-4 py-6">
         {loading && <p className="text-gray-600">Loading listing…</p>}

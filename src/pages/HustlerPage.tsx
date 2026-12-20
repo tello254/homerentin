@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, MessageCircle, Search, Store } from 'lucide-react';
+import { ArrowRight, Building2, MapPin, MessageCircle, Search, Store } from 'lucide-react';
 import { roomsApi, userApi, type Room } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
 import MiniSiteHeader from '@/components/MiniSiteHeader';
@@ -15,6 +15,7 @@ const HustlerPage = () => {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
+  const [isOwnerAccount, setIsOwnerAccount] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
@@ -23,6 +24,7 @@ const HustlerPage = () => {
     let cancelled = false;
     setLoading(true);
     setMissing(false);
+    setIsOwnerAccount(false);
     setDisplayName('');
     setRooms([]);
 
@@ -39,8 +41,19 @@ const HustlerPage = () => {
         return;
       }
 
-      const user = userResult.data;
+      const user = userResult.data as {
+        username: string;
+        phone_number?: string;
+        manager_role?: 'sourcer' | 'owner' | null;
+      };
       setDisplayName(user.username);
+
+      // Property managers have a portfolio page, not a sourced-listings page.
+      if (user.manager_role === 'owner') {
+        setIsOwnerAccount(true);
+        setLoading(false);
+        return;
+      }
 
       const key = phoneKey(user.phone_number || '');
       const sourced = (roomResult.data || []).filter(
@@ -107,7 +120,27 @@ const HustlerPage = () => {
           </div>
         )}
 
-        {!missing && displayName && (
+        {!loading && !missing && isOwnerAccount && displayName && (
+          <div className="mx-auto max-w-xl py-16 text-center">
+            <Building2 className="mx-auto h-10 w-10 text-kisu-green" />
+            <h1 className="mb-2 mt-3 text-2xl font-bold text-gray-900">
+              {displayName} is a property manager
+            </h1>
+            <p className="mb-5 text-gray-600">
+              This account shares whole properties and their vacant rooms, not independent sourced
+              listings.
+            </p>
+            <Link
+              to={`/manager/${encodeURIComponent(displayName)}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-kisu-green px-4 py-2 font-medium text-white hover:bg-kisu-green-dark"
+            >
+              View their properties
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        )}
+
+        {!missing && !isOwnerAccount && displayName && (
           <>
             <section className="overflow-hidden rounded-3xl border border-purple-100 bg-gradient-to-br from-purple-700 via-purple-600 to-fuchsia-600 px-5 py-8 text-white shadow-sm sm:px-8">
               <div className="flex flex-wrap items-center gap-2">

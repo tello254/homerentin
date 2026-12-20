@@ -13,6 +13,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const RoomPage = lazy(() => import('./pages/RoomPage'));
 const PropertyPage = lazy(() => import('./pages/PropertyPage'));
 const HustlerPage = lazy(() => import('./pages/HustlerPage'));
+const ManagerPage = lazy(() => import('./pages/ManagerPage'));
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 import { LANDING_PAGES } from './lib/landingPages';
 
@@ -105,6 +106,7 @@ const App = () => {
             <Route path="/room/:roomId" element={<RoomPage />} />
             <Route path="/property/:slug" element={<PropertyPage />} />
             <Route path="/u/:username" element={<HustlerPage />} />
+            <Route path="/manager/:username" element={<ManagerPage />} />
             {/* Keyword landing pages, e.g. /bedsitters-for-rent-in-kisii */}
             {LANDING_PAGES.map((page) => (
               <Route key={page.slug} path={`/${page.slug}`} element={<LandingPage slug={page.slug} />} />

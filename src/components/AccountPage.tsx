@@ -4,7 +4,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Edit, Save, X, LogOut, User, Phone, Mail, Loader2 } from 'lucide-react';
-import { userApi } from '@/lib/supabase';
+import { userApi, parseManagerRole, type ManagerRole } from '@/lib/supabase';
 
 interface UserInfo {
   id: string;
@@ -12,6 +12,7 @@ interface UserInfo {
   phone_number: string;
   email: string;
   type: 'user' | 'admin';
+  manager_role?: ManagerRole | null;
 }
 
 interface AccountPageProps {
@@ -67,7 +68,8 @@ const AccountPage = ({ onLogout }: AccountPageProps) => {
         username: data.username,
         phone_number: data.phone_number,
         email: data.email || '',
-        type: type
+        type: type,
+        manager_role: type === 'admin' ? null : parseManagerRole(data.manager_role),
       };
       
       setUserInfo(userData);
@@ -262,12 +264,27 @@ const AccountPage = ({ onLogout }: AccountPageProps) => {
         {/* User Type Badge */}
         <div className="mb-6 text-center">
           <span className={`inline-block px-3 py-1 rounded-full text-sm font-medium shadow-sm ${
-            userInfo.type === 'admin' 
-              ? 'bg-purple-100 text-purple-800' 
-              : 'bg-blue-100 text-blue-800'
+            userInfo.type === 'admin'
+              ? 'bg-purple-100 text-purple-800'
+              : userInfo.manager_role === 'sourcer'
+                ? 'bg-fuchsia-100 text-fuchsia-800'
+                : userInfo.manager_role === 'owner'
+                  ? 'bg-green-100 text-green-800'
+                  : 'bg-blue-100 text-blue-800'
           }`}>
-            {userInfo.type === 'admin' ? 'Administrator' : 'User'}
+            {userInfo.type === 'admin'
+              ? 'Administrator'
+              : userInfo.manager_role === 'sourcer'
+                ? 'Sourcer'
+                : userInfo.manager_role === 'owner'
+                  ? 'Property manager'
+                  : 'User'}
           </span>
+          {userInfo.type !== 'admin' && userInfo.manager_role && (
+            <p className="mt-2 text-xs text-gray-500">
+              Account niche is locked and cannot be changed.
+            </p>
+          )}
         </div>
         <div className="space-y-6">
           {renderEditableField('username', 'Username', <User className="h-5 w-5" />)}

@@ -10,11 +10,12 @@ import {
   Eye,
   EyeOff,
   Home,
-  ImagePlus,
   Loader2,
+  Lock,
   MapPin,
   Pencil,
   Plus,
+  Share2,
   Trash2,
   UserCog,
   Users,
@@ -27,11 +28,23 @@ import RoomImage from '@/components/RoomImage';
 import RoomEditModal from '@/components/RoomEditModal';
 import PropertyFormModal from '@/components/PropertyFormModal';
 import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
-import { propertiesApi, roomsApi, type Property, type Room } from '@/lib/supabase';
+import {
+  isMissingMigrationError,
+  managerApi,
+  parseManagerRole,
+  propertiesApi,
+  roomsApi,
+  userApi,
+  type ManagerRole,
+  type Property,
+  type Room,
+} from '@/lib/supabase';
+import { copyToClipboard, shareLink, siteUrl } from '@/lib/share';
 
 interface ManagerDashboardProps {
   userPhone: string;
   username?: string;
+  userId?: string;
 }
 
 const statusStyles: Record<string, string> = {
@@ -50,21 +63,22 @@ const statusLabels: Record<string, string> = {
 
 const phoneKey = (value: string) => (value || '').replace(/\D/g, '').slice(-9);
 
-type ManagerRole = 'sourcer' | 'owner';
+const legacyRoleKey = (phone: string) => `homerentin-manager-role:${phoneKey(phone)}`;
 
-const managerRoleKey = (phone: string) => `homerentin-manager-role:${phoneKey(phone)}`;
-
-const readManagerRole = (phone: string): ManagerRole | null => {
+const readLegacyRole = (phone: string): ManagerRole | null => {
   try {
-    const saved = localStorage.getItem(managerRoleKey(phone));
+    const saved = localStorage.getItem(legacyRoleKey(phone));
     return saved === 'sourcer' || saved === 'owner' ? saved : null;
   } catch {
     return null;
   }
 };
 
-const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) => {
-  const [role, setRole] = useState<ManagerRole | null>(() => readManagerRole(userPhone));
+const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDashboardProps) => {
+  const [role, setRole] = useState<ManagerRole | null>(null);
+  const [roleLoading, setRoleLoading] = useState(true);
+  const [roleError, setRoleError] = useState<string | null>(null);
+  const [savingRole, setSavingRole] = useState<ManagerRole | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,24 +101,94 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
 
-  const chooseRole = (nextRole: ManagerRole) => {
-    try {
-      localStorage.setItem(managerRoleKey(userPhone), nextRole);
-    } catch {
-      // Private browsing can block storage; the session still works in memory.
+  // Load the account's locked niche from the database. Until the SQL migration
+  // is applied, fall back to the old localStorage choice so the UI still works.
+  const loadRole = useCallback(async () => {
+    if (!userId && !userPhone) {
+      setRole(null);
+      setRoleLoading(false);
+      return;
     }
-    setRole(nextRole);
-    // Close any owner-only workspace that may be open when switching views.
-    setSelectedProperty(null);
-    setPropertyFormOpen(false);
-    setEditingProperty(null);
-    setAttachOpen(false);
-    setPropertyRoomFormId(null);
-    setStandaloneRoomOpen(false);
-    setCommissionOpen(false);
-    setEditingRoom(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    toast.success(nextRole === 'sourcer' ? 'Sourcer view ready.' : 'Property manager view ready.');
+
+    setRoleLoading(true);
+    setRoleError(null);
+    try {
+      const profileResult = userId
+        ? await userApi.getUserProfile(userId)
+        : await userApi.getUserByPhone(userPhone);
+      if (profileResult.error) throw profileResult.error;
+
+      const profile = profileResult.data as (Record<string, unknown> & { manager_role?: unknown }) | null;
+      if (!profile || profile._role_column_missing || !('manager_role' in profile)) {
+        setRole(readLegacyRole(userPhone));
+      } else {
+        setRole(parseManagerRole(profile.manager_role));
+      }
+    } catch (err) {
+      if (isMissingMigrationError(err)) {
+        setRole(readLegacyRole(userPhone));
+        setRoleError(null);
+      } else {
+        setRoleError(err instanceof Error ? err.message : 'Failed to load your account type');
+      }
+    } finally {
+      setRoleLoading(false);
+    }
+  }, [userId, userPhone]);
+
+  useEffect(() => {
+    loadRole();
+  }, [loadRole]);
+
+  const chooseRole = async (nextRole: ManagerRole) => {
+    if (savingRole) return;
+
+    const fallbackToLegacy = () => {
+      try {
+        localStorage.setItem(legacyRoleKey(userPhone), nextRole);
+      } catch {
+        // Private browsing can block storage; the session still works in memory.
+      }
+      setRole(nextRole);
+      toast.success(nextRole === 'sourcer' ? 'Sourcer view ready.' : 'Property manager view ready.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    if (!userId) {
+      toast.error('Please sign in again to choose your account type.');
+      return;
+    }
+
+    setSavingRole(nextRole);
+    try {
+      const { data, error: roleErrorResult } = await managerApi.setRole(userId, nextRole);
+      if (roleErrorResult) {
+        if (isMissingMigrationError(roleErrorResult)) {
+          fallbackToLegacy();
+          return;
+        }
+        throw roleErrorResult;
+      }
+
+      const result = Array.isArray(data) ? data[0] : data;
+      if (!result?.success) {
+        toast.error(result?.message || 'Could not lock your account type.');
+        await loadRole();
+        return;
+      }
+
+      setRole(nextRole);
+      toast.success(
+        nextRole === 'sourcer'
+          ? 'Sourcer account locked in. This account cannot switch niches.'
+          : 'Property manager account locked in. This account cannot switch niches.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not lock your account type.');
+    } finally {
+      setSavingRole(null);
+    }
   };
 
   const fetchData = useCallback(async () => {
@@ -144,8 +228,10 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
   }, [userPhone]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (!roleLoading && role) {
+      fetchData();
+    }
+  }, [roleLoading, role, fetchData]);
 
   const sourcedRooms = useMemo(
     () => rooms.filter((room) => room.listing_source === 'hustler'),
@@ -217,18 +303,42 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
   }, [selectedPropertyRooms]);
 
   const propertyUrl = (property: Property) =>
-    `${window.location.origin}/property/${property.public_slug}`;
+    siteUrl(`/property/${encodeURIComponent(property.public_slug)}`);
 
-  const hustlerUrl = username ? `${window.location.origin}/u/${username}` : '';
+  const roomUrl = (room: Room) =>
+    room.room_id ? siteUrl(`/room/${encodeURIComponent(room.room_id)}`) : '';
+
+  const hustlerUrl = username ? siteUrl(`/u/${encodeURIComponent(username)}`) : '';
+  const managerUrl = username ? siteUrl(`/manager/${encodeURIComponent(username)}`) : '';
 
   const copyLink = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied.');
-    } catch {
-      window.prompt('Copy this link:', url);
+    const copied = await copyToClipboard(url);
+    if (copied) toast.success('Link copied.');
+    else window.prompt('Copy this link:', url);
+  };
+
+  const shareUrl = async (payload: { title: string; text: string; url: string }) => {
+    const result = await shareLink(payload);
+    if (result === 'shared') toast.success('Shared.');
+    else if (result === 'copied') toast.success('Link copied to clipboard.');
+    else if (result === 'unavailable') {
+      toast.error('Could not share this link. Copy it from the address bar instead.');
     }
   };
+
+  const shareProperty = (property: Property) =>
+    shareUrl({
+      title: `${property.name} | HomeRentin`,
+      text: `View ${property.name} in ${property.location || 'Kisii'} on HomeRentin.`,
+      url: propertyUrl(property),
+    });
+
+  const shareRoom = (room: Room) =>
+    shareUrl({
+      title: `${room.title} — KES ${room.price.toLocaleString()} | HomeRentin`,
+      text: `View ${room.title} in ${room.location || 'Kisii'} on HomeRentin.`,
+      url: roomUrl(room),
+    });
 
   const updateStatus = async (room: Room, status: Room['status']) => {
     setUpdatingId(room.id);
@@ -406,14 +516,25 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
             Edit
           </Button>
 
-          {isLive && (
-            <Link
-              to={`/room/${encodeURIComponent(room.room_id)}`}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-gray-200 px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              View
-            </Link>
+          {isLive && room.room_id && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => shareRoom(room)}
+                className="border-gray-200 text-gray-700"
+              >
+                <Share2 className="mr-1 h-3.5 w-3.5" />
+                Share
+              </Button>
+              <Link
+                to={`/room/${encodeURIComponent(room.room_id)}`}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-gray-200 px-3 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                View
+              </Link>
+            </>
           )}
 
           <Button
@@ -431,10 +552,53 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
     );
   };
 
+  if (roleLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 pb-28">
+        <div className="bg-kisu-green px-4 pb-6 pt-5 text-white">
+          <div className="mx-auto max-w-3xl">
+            <div className="flex items-center gap-2 text-sm font-medium text-white/80">
+              <UserCog className="h-4 w-4" />
+              HomeRentin Manager
+            </div>
+            <h1 className="mt-2 text-2xl font-bold">Loading your workspace…</h1>
+          </div>
+        </div>
+        <div className="mx-auto mt-5 flex max-w-3xl justify-center px-4 py-10">
+          <Loader2 className="h-6 w-6 animate-spin text-kisu-green" aria-label="Loading account type" />
+        </div>
+      </div>
+    );
+  }
+
+  if (roleError) {
+    return (
+      <div className="min-h-screen bg-gray-50 pb-28">
+        <div className="bg-kisu-green px-4 pb-6 pt-5 text-white">
+          <div className="mx-auto max-w-3xl">
+            <div className="flex items-center gap-2 text-sm font-medium text-white/80">
+              <UserCog className="h-4 w-4" />
+              HomeRentin Manager
+            </div>
+            <h1 className="mt-2 text-2xl font-bold">We couldn't open your workspace</h1>
+          </div>
+        </div>
+        <div className="mx-auto mt-5 max-w-3xl px-4">
+          <div className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">
+            {roleError}{' '}
+            <button type="button" onClick={loadRole} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!role) {
     return (
       <div className="min-h-screen bg-gray-50 pb-28">
-        <div className="bg-kisu-green px-4 pb-16 pt-8 text-white">
+        <div className="bg-kisu-green px-4 pb-6 pt-8 text-white">
           <div className="mx-auto max-w-3xl">
             <div className="flex items-center gap-2 text-sm font-medium text-white/80">
               <UserCog className="h-4 w-4" />
@@ -444,17 +608,19 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
               Did you know you can earn with us?
             </h1>
             <p className="mt-2 max-w-lg text-sm text-white/85 sm:text-base">
-              Choose how you want to use HomeRentin. This keeps your workspace organized — and you
-              can switch anytime.
+              Choose how you want to use HomeRentin. This is a permanent choice — your account is
+              locked into one niche and cannot switch later.
             </p>
           </div>
         </div>
 
-        <div className="mx-auto -mt-10 max-w-3xl space-y-3 px-4">
+        <div className="mx-auto mt-5 max-w-3xl space-y-3 px-4">
           <button
             type="button"
+            disabled={savingRole !== null}
+            aria-busy={savingRole === 'sourcer'}
             onClick={() => chooseRole('sourcer')}
-            className="group flex w-full items-start gap-4 rounded-2xl border border-purple-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-purple-200 hover:bg-purple-50/40 sm:p-5"
+            className="group flex w-full items-start gap-4 rounded-2xl border border-purple-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-purple-200 hover:bg-purple-50/40 disabled:cursor-wait disabled:opacity-70 sm:p-5"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-bold text-purple-700">
               1
@@ -468,8 +634,17 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                 You also get your own shareable sourced-listings page.
               </span>
               <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-purple-700">
-                Enter as a sourcer
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                {savingRole === 'sourcer' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Locking in sourcer account…
+                  </>
+                ) : (
+                  <>
+                    Enter as a sourcer
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </>
+                )}
               </span>
             </span>
             <span className="hidden rounded-xl bg-purple-50 p-2 text-purple-700 sm:block">
@@ -479,8 +654,10 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
 
           <button
             type="button"
+            disabled={savingRole !== null}
+            aria-busy={savingRole === 'owner'}
             onClick={() => chooseRole('owner')}
-            className="group flex w-full items-start gap-4 rounded-2xl border border-green-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-green-200 hover:bg-green-50/40 sm:p-5"
+            className="group flex w-full items-start gap-4 rounded-2xl border border-green-100 bg-white p-4 text-left shadow-sm transition-colors hover:border-green-200 hover:bg-green-50/40 disabled:cursor-wait disabled:opacity-70 sm:p-5"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 text-sm font-bold text-green-700">
               2
@@ -494,8 +671,17 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                 property, mark vacancies, and share your own property collection link.
               </span>
               <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-kisu-green">
-                Enter as a property manager
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                {savingRole === 'owner' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Locking in property manager account…
+                  </>
+                ) : (
+                  <>
+                    Enter as a property manager
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </>
+                )}
               </span>
             </span>
             <span className="hidden rounded-xl bg-green-50 p-2 text-kisu-green sm:block">
@@ -503,8 +689,10 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
             </span>
           </button>
 
-          <p className="px-2 pt-1 text-center text-xs text-gray-500">
-            Your choice is saved on this device. You can switch roles from your dashboard header.
+          <p className="px-2 pb-4 pt-1 text-center text-xs leading-relaxed text-gray-500">
+            Your choice is permanent and linked to this account and device. A sourcer account can
+            never become a property owner, and a property owner account can never become a
+            sourcer. One HomeRentin account per device.
           </p>
         </div>
       </div>
@@ -513,20 +701,17 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
 
   return (
     <div className="min-h-screen bg-gray-50 pb-28">
-      <div className="bg-kisu-green px-4 pb-14 pt-5 text-white">
+      <div className="bg-kisu-green px-4 pb-6 pt-5 text-white">
         <div className="mx-auto max-w-3xl">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-medium text-white/80">
               {isSourcer ? <Users className="h-4 w-4" /> : <Building2 className="h-4 w-4" />}
               {isSourcer ? 'Sourcer dashboard' : 'Property manager dashboard'}
             </div>
-            <button
-              type="button"
-              onClick={() => chooseRole(isSourcer ? 'owner' : 'sourcer')}
-              className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/10"
-            >
-              Switch to {isSourcer ? 'property manager' : 'sourcer'}
-            </button>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/90">
+              <Lock className="h-3 w-3" />
+              {isSourcer ? 'Sourcer account' : 'Property manager account'}
+            </span>
           </div>
           <h1 className="mt-2 text-2xl font-bold">
             {isSourcer ? 'Earn with HomeRentin' : 'Manage your properties'}
@@ -539,7 +724,7 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
         </div>
       </div>
 
-      <div className="mx-auto -mt-10 max-w-3xl px-4">
+      <div className="mx-auto mt-5 max-w-3xl px-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {(isSourcer
             ? [
@@ -562,6 +747,58 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
             </div>
           ))}
         </div>
+
+        {/* Property manager portfolio page (owner view only) */}
+        {!isSourcer && username && (
+          <div className="mt-4 rounded-2xl border border-green-100 bg-white p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-green-50 p-2 text-kisu-green">
+                <Building2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold text-gray-900">Your property manager page</h2>
+                <p className="text-xs text-gray-500">
+                  Share one link where renters can see all your verified properties and choose one.
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Input
+                    readOnly
+                    value={managerUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="h-8 min-w-[10rem] flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => copyLink(managerUrl)}
+                    aria-label="Copy property manager page link"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      shareUrl({
+                        title: `${username}'s properties | HomeRentin`,
+                        text: `Browse all properties managed by ${username} on HomeRentin.`,
+                        url: managerUrl,
+                      })
+                    }
+                  >
+                    <Share2 className="mr-1 h-3.5 w-3.5" />
+                    Share
+                  </Button>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link to={`/manager/${encodeURIComponent(username)}`} target="_blank" rel="noreferrer">
+                      Open
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Properties (property-manager view only) */}
         {!isSourcer && (
@@ -641,13 +878,20 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                       {pendingHere > 0 && (
                         <p className="text-[11px] text-amber-600">{pendingHere} pending approval</p>
                       )}
-                      <div className="mt-1 flex items-center gap-2">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <button
+                          type="button"
+                          onClick={() => shareProperty(property)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-kisu-green"
+                        >
+                          <Share2 className="h-3 w-3" /> Share property
+                        </button>
                         <button
                           type="button"
                           onClick={() => copyLink(propertyUrl(property))}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-kisu-green"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-500"
                         >
-                          <Copy className="h-3 w-3" /> Share page link
+                          <Copy className="h-3 w-3" /> Copy link
                         </button>
                         <button
                           type="button"
@@ -678,13 +922,39 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                 <p className="text-xs text-gray-500">
                   Share one link with all the rooms you sourced. It is clearly labelled as independent listings — not one compound.
                 </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Input readOnly value={hustlerUrl} className="h-8 text-xs" />
-                  <Button size="sm" variant="outline" onClick={() => copyLink(hustlerUrl)}>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Input
+                    readOnly
+                    value={hustlerUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="h-8 min-w-[10rem] flex-1 text-xs"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => copyLink(hustlerUrl)}
+                    aria-label="Copy sourced listings page link"
+                  >
                     <Copy className="h-3.5 w-3.5" />
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      shareUrl({
+                        title: `${username}'s sourced rooms | HomeRentin`,
+                        text: `See rooms sourced by ${username} on HomeRentin.`,
+                        url: hustlerUrl,
+                      })
+                    }
+                  >
+                    <Share2 className="mr-1 h-3.5 w-3.5" />
+                    Share
+                  </Button>
                   <Button size="sm" variant="outline" asChild>
-                    <Link to={`/u/${username}`} target="_blank">Open</Link>
+                    <Link to={`/u/${encodeURIComponent(username)}`} target="_blank" rel="noreferrer">
+                      Open
+                    </Link>
                   </Button>
                 </div>
               </div>
@@ -834,10 +1104,19 @@ const ManagerDashboard = ({ userPhone, username = '' }: ManagerDashboardProps) =
                     <p className="text-sm font-semibold text-gray-900">Share this property page</p>
                     <span className="text-[11px] text-gray-500">/property/{selectedProperty.public_slug}</span>
                   </div>
-                  <div className="mt-1 flex gap-2">
-                    <Input readOnly value={propertyUrl(selectedProperty)} className="h-9 text-xs" />
-                    <Button size="sm" variant="outline" onClick={() => copyLink(propertyUrl(selectedProperty))}>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <Input readOnly value={propertyUrl(selectedProperty)} className="h-9 min-w-[10rem] flex-1 text-xs" />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => copyLink(propertyUrl(selectedProperty))}
+                      aria-label="Copy property link"
+                    >
                       <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => shareProperty(selectedProperty)}>
+                      <Share2 className="mr-1 h-3.5 w-3.5" />
+                      Share
                     </Button>
                   </div>
                   {!selectedProperty.verification && (
