@@ -82,7 +82,7 @@ _Last updated: 2026-12-21_
   - Post-cleanup database state: 5 users, 0 device locks.
 - Share/fingerprint helper tests: 7 Web Share/clipboard/cancel/fallback cases plus SHA-256 fingerprint caching passed.
 - Runtime browser smoke test: not run yet (no Chromium/Playwright on device).
-- Netlify deploy: live for commit `9d2ef19`; app shell `assets/index-T6lkxClQ.js` with CSS `assets/index-B7lsCwAU.css` is serving. `/`, `/property/save-ways-apartments/`, `/room/0321344/`, `/manager/moses%20xavier`, and `/sitemap.xml` return 200, and the sitemap contains 20 URLs. Deployed chunks contain the new strings: `Index-o7bz0GVi.js` (`Share property`, `Copy link`, `Manage property`, `Cancel re-list`, `Re-list scheduled`, `Property not live`), `PropertyPage-DYkUoJDK.js` (`Property not live`, `All prices`), `AdminDashboard-BbJ3fgXN.js` and `PropertyStatusBadge-BQFaykcX.js` (`Property not live`).
+- Netlify deploy: live for commit `7519a53`; app shell `assets/index-lavhpy0t.js` with CSS `assets/index-BTV-uoRy.css` is serving. `/`, `/property/save-ways-apartments/`, `/room/0321344/`, `/manager/moses%20xavier`, and `/sitemap.xml` return 200, and the sitemap contains 20 URLs. Deployed chunks contain the updated UI: `PropertyPage-DvErQkd6.js` (`Open room filters`, `Filter rooms`, `Only available rooms are shown`), `Index-HMpRvqwm.js` (`Mark available`, `Mark unavailable`, `Unavailable / hidden`), `AdminDashboard-BSsKSYzF.js` (`Property not live — no available approved room`), plus `Available` / `Unavailable` in `RoomModal-C2rU1WsY.js`, `RoomPage-BLAeuVnt.js`, `ManagerPage-a3l9O6Ky.js`, and `HustlerPage-DW83-6dr.js`. Old `Unoccupied` / `Mark occupied` / `Mark vacant` strings are gone from production assets.
 
 ## Key files
 
@@ -96,6 +96,8 @@ _Last updated: 2026-12-21_
 - `src/lib/supabase.ts`
 - `src/hooks/useSupabase.ts`
 - `src/components/RoomEditModal.tsx`
+- `src/components/RoomCard.tsx`
+- `src/components/RoomModal.tsx`
 - `src/components/AuthPage.tsx`
 - `src/components/AccountPage.tsx`
 - `src/pages/ManagerDashboard.tsx`
