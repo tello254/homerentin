@@ -7,6 +7,10 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import { propertiesApi, storageApi, type Property, type PropertyImage } from '@/lib/supabase';
+import {
+  buildPropertyEditUpdates,
+  getProposedPropertyDetails,
+} from '@/lib/propertyChanges';
 
 interface PropertyFormModalProps {
   property: Property | null;
@@ -40,10 +44,19 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
     if (!isOpen) return;
     setError(null);
     setViewerIndex(null);
-    setName(property?.name || '');
-    setLocation(property?.location || '');
-    setDistance(property?.distance_from_campus || '');
-    setDescription(property?.description || '');
+    const details = property
+      ? getProposedPropertyDetails(property)
+      : {
+          name: '',
+          location: '',
+          distance_from_campus: '',
+          time_from_campus: '',
+          description: '',
+        };
+    setName(details.name);
+    setLocation(details.location);
+    setDistance(details.distance_from_campus);
+    setDescription(details.description);
     setRules(property?.rules_pending ?? property?.rules ?? '');
     setImages(property?.shared_images_pending ?? property?.shared_images ?? []);
   }, [isOpen, property]);
@@ -106,26 +119,16 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
     setError(null);
     try {
       if (property) {
-        // Once approved, rules and shared photos keep their previously
-        // approved version until an admin approves the new ones.
-        const updates = property.verification
-          ? {
-              name: name.trim(),
-              location: location.trim(),
-              distance_from_campus: distance.trim(),
-              description: description.trim(),
-              rules_pending: rules,
-              shared_images_pending: images,
-              pending_review: true,
-            }
-          : {
-              name: name.trim(),
-              location: location.trim(),
-              distance_from_campus: distance.trim(),
-              description: description.trim(),
-              rules,
-              shared_images: images,
-            };
+        // Once approved, each edited part stays pending until an admin
+        // accepts or declines it. The live page keeps its approved version.
+        const updates = buildPropertyEditUpdates(property, {
+          name,
+          location,
+          distance_from_campus: distance,
+          description,
+          rules,
+          shared_images: images,
+        });
 
         const { data, error: updateError } = await propertiesApi.updateProperty(property.id, updates);
         if (updateError) throw updateError;
@@ -166,7 +169,8 @@ const PropertyFormModal = ({ property, isOpen, onClose, onSave, userPhone }: Pro
 
           {property?.verification && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Rules and shared photos will stay on the currently approved version until an admin approves your edits. Rooms stay live meanwhile.
+              Your edited details, rules and shared photos are sent to an admin for review part by part.
+              The currently approved version stays live, and rooms stay live meanwhile.
             </div>
           )}
 

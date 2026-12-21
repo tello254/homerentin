@@ -52,6 +52,14 @@ export interface PropertyImage {
   caption?: string
 }
 
+export interface PropertyDetailsPending {
+  name?: string
+  location?: string
+  distance_from_campus?: string
+  time_from_campus?: string
+  description?: string
+}
+
 export interface Property {
   id: string
   public_slug: string
@@ -65,6 +73,7 @@ export interface Property {
   rules_pending?: string | null
   shared_images: PropertyImage[]
   shared_images_pending?: PropertyImage[] | null
+  details_pending?: PropertyDetailsPending | null
   verification: boolean
   pending_review: boolean
   created_at: string
@@ -403,7 +412,8 @@ export const propertiesApi = {
     return { error }
   },
 
-  // Approves a new property page or the pending rules/shared-photo edits.
+  // Approves a new property page, or promotes every pending part in one step.
+  // The admin dashboard resolves approved-property edits part by part instead.
   async approveProperty(id: string) {
     const { data: property, error: fetchError } = await supabase
       .from('properties')
@@ -412,11 +422,24 @@ export const propertiesApi = {
       .single()
     if (fetchError || !property) return { data: null, error: fetchError }
 
+    const pendingDetails =
+      property.details_pending && typeof property.details_pending === 'object'
+        ? (property.details_pending as PropertyDetailsPending)
+        : null
+    const detailUpdates: Record<string, unknown> = {}
+    if (pendingDetails) {
+      for (const [key, value] of Object.entries(pendingDetails)) {
+        if (typeof value === 'string') detailUpdates[key] = value
+      }
+    }
+
     const updates: Record<string, unknown> = {
+      ...detailUpdates,
       verification: true,
       pending_review: false,
       rules_pending: null,
       shared_images_pending: null,
+      details_pending: null,
       rules: property.rules_pending ?? property.rules,
       shared_images: property.shared_images_pending ?? property.shared_images,
     }

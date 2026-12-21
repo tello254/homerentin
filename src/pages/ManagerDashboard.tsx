@@ -54,6 +54,10 @@ import {
   isRoomScheduledRelist,
 } from '@/lib/propertyStatus';
 import { copyToClipboard, shareLink, siteUrl } from '@/lib/share';
+import {
+  describePropertyPendingSummary,
+  getPropertyPendingSummary,
+} from '@/lib/propertyChanges';
 
 interface ManagerDashboardProps {
   userPhone: string;
@@ -329,6 +333,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
           rooms: roomsHere,
           status: getPropertyStatus(property, roomsHere),
           stats: getPropertyRoomStats(roomsHere),
+          pendingSummary: getPropertyPendingSummary(property),
           coverImage: getPropertyCoverImage(property, roomsHere),
           nextRelistAt: getNextRelistTimestamp(roomsHere),
         };
@@ -344,6 +349,11 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   const selectedPropertyStats = useMemo(
     () => getPropertyRoomStats(selectedPropertyRooms),
     [selectedPropertyRooms]
+  );
+
+  const selectedPropertyPending = useMemo(
+    () => (selectedProperty ? getPropertyPendingSummary(selectedProperty) : null),
+    [selectedProperty]
   );
 
   const selectedPropertyNextRelist = useMemo(
@@ -972,7 +982,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
 
             {propertyCards.length > 0 && (
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {propertyCards.map(({ property, rooms: roomsHere, status, stats, coverImage, nextRelistAt }) => (
+                {propertyCards.map(({ property, rooms: roomsHere, status, stats, pendingSummary, coverImage, nextRelistAt }) => (
                   <article
                     key={property.id}
                     className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md"
@@ -1040,6 +1050,13 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                       {status.status === 'pending' && (
                         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
                           {status.description}
+                        </p>
+                      )}
+                      {pendingSummary.hasAnyPendingChanges && (
+                        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                          <span className="font-semibold">Edits awaiting admin review:</span>{' '}
+                          {describePropertyPendingSummary(pendingSummary)}. Each part is accepted
+                          or declined separately.
                         </p>
                       )}
                       {nextRelistAt !== null && stats.scheduled > 0 && (
@@ -1283,6 +1300,15 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                   ))}
                 </div>
 
+                {selectedPropertyPending?.hasAnyPendingChanges && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                    <span className="font-semibold">Pending admin review:</span>{' '}
+                    {describePropertyPendingSummary(selectedPropertyPending)}. Details, rules and
+                    photos are accepted or declined separately; the live page keeps its approved
+                    version until then.
+                  </p>
+                )}
+
                 {selectedPropertyStats.scheduled > 0 && (
                   <p className="flex items-center gap-1.5 rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
                     <CalendarClock className="h-3.5 w-3.5 shrink-0" />
@@ -1345,11 +1371,12 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                   <p className="mt-1 whitespace-pre-line rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
                     {selectedProperty.rules_pending ?? selectedProperty.rules ?? 'No rules added yet.'}
                   </p>
-                  {selectedProperty.pending_review && (
-                    <p className="mt-1 text-[11px] text-amber-600">
-                      These are your latest edits. They replace the live version after admin approval.
-                    </p>
-                  )}
+                  {selectedProperty.rules_pending != null &&
+                    selectedProperty.rules_pending !== selectedProperty.rules && (
+                      <p className="mt-1 text-[11px] text-amber-600">
+                        Your proposed rules replace the live rules after admin approval.
+                      </p>
+                    )}
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t pt-3">

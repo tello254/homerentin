@@ -55,7 +55,7 @@ const PropertyStatusBadge = ({
       {showPendingEdits && info.hasPendingEdits && (
         <span
           className={`${badgeBase} ${sizing} border-amber-200 bg-amber-50 text-amber-700`}
-          title="New property details were submitted and are waiting for admin approval."
+          title="New property details, rules or shared photos were submitted and are waiting for admin review."
         >
           <Pencil className={iconClass} />
           Edits pending
