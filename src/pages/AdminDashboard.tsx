@@ -16,6 +16,7 @@ import {
   LogOut,
   Users,
   Search,
+  Building,
   Building2,
   Home,
   BedDouble,
@@ -55,11 +56,11 @@ interface AdminDashboardProps {
 type DashboardPage = 'rooms' | 'properties';
 type HideKey =
   | 'vacant'
-  | 'occupied'
   | 'verified'
   | 'unverified'
   | 'single'
   | 'bedsitter'
+  | 'apartments'
   | 'properties';
 
 interface StatCard {
@@ -231,11 +232,11 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     () => ({
       total: rooms.length,
       vacant: rooms.filter((room) => room.status === 'vacant').length,
-      occupied: rooms.filter((room) => room.status === 'occupied').length,
       verified: rooms.filter((room) => room.verification).length,
       unverified: rooms.filter((room) => !room.verification).length,
       single: rooms.filter((room) => room.room_type === 'single').length,
       bedsitter: rooms.filter((room) => room.room_type === 'bedsitter').length,
+      apartments: rooms.filter((room) => room.room_type === 'apartment').length,
       properties: properties.length,
     }),
     [rooms, properties]
@@ -266,11 +267,11 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
       independentRooms.filter((room) => {
         if (!matchesRoomSearch(room, searchQuery)) return false;
         if (hiddenFilters.includes('vacant') && room.status === 'vacant') return false;
-        if (hiddenFilters.includes('occupied') && room.status === 'occupied') return false;
         if (hiddenFilters.includes('verified') && room.verification) return false;
         if (hiddenFilters.includes('unverified') && !room.verification) return false;
         if (hiddenFilters.includes('single') && room.room_type === 'single') return false;
         if (hiddenFilters.includes('bedsitter') && room.room_type === 'bedsitter') return false;
+        if (hiddenFilters.includes('apartments') && room.room_type === 'apartment') return false;
         return true;
       }),
     [independentRooms, searchQuery, hiddenFilters]
@@ -473,12 +474,12 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
       hint: 'Hide available rooms',
     },
     {
-      key: 'occupied',
-      label: 'Unavailable',
-      value: stats.occupied,
-      icon: EyeOff,
-      color: 'text-red-600',
-      hint: 'Hide unavailable rooms',
+      key: 'apartments',
+      label: 'Apartments',
+      value: stats.apartments,
+      icon: Building,
+      color: 'text-rose-600',
+      hint: 'Hide apartments',
     },
     {
       key: 'verified',
