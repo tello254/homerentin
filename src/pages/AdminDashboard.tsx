@@ -11,8 +11,6 @@ import {
   Plus,
   Edit,
   Trash2,
-  Eye,
-  EyeOff,
   LogOut,
   Users,
   Search,
@@ -20,7 +18,10 @@ import {
   Building2,
   Home,
   BedDouble,
-  Layers,
+  BedSingle,
+  BadgeCheck,
+  Clock,
+  DoorOpen,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,12 @@ import {
   sortPropertiesPendingFirst,
   sortRoomsPendingFirst,
 } from '@/lib/propertyChanges';
+import {
+  ADMIN_DASHBOARD_PAGE_ORDER,
+  reorderRoomsOnDashboard,
+  roomMatchesDashboardPage,
+  type AdminDashboardPage,
+} from '@/lib/adminDashboard';
 import { useNavigate } from 'react-router-dom';
 import { DragDropContext, Droppable, Draggable, type DropResult } from 'react-beautiful-dnd';
 
@@ -53,28 +60,94 @@ interface AdminDashboardProps {
   onViewModeChange: (mode: 'admin' | 'user') => void;
 }
 
-type DashboardPage = 'rooms' | 'properties';
-type HideKey =
-  | 'vacant'
-  | 'verified'
-  | 'unverified'
-  | 'single'
-  | 'bedsitter'
-  | 'apartments'
-  | 'properties';
-
-interface StatCard {
-  key: HideKey | 'total';
+interface DashboardPageConfig {
+  key: AdminDashboardPage;
   label: string;
-  value: number;
+  description: string;
+  emptyTitle: string;
+  emptyDescription: string;
   icon: LucideIcon;
   color: string;
-  hint: string;
 }
+
+const DASHBOARD_PAGE_DETAILS: Record<
+  AdminDashboardPage,
+  Omit<DashboardPageConfig, 'key'>
+> = {
+  total: {
+    label: 'Total rooms',
+    description: 'Every room in the database, including rooms inside properties.',
+    emptyTitle: 'No rooms yet',
+    emptyDescription: 'Add a room to see it on the dashboard.',
+    icon: Home,
+    color: 'text-blue-600',
+  },
+  available: {
+    label: 'Available',
+    description: 'Rooms currently marked available, including rooms inside properties.',
+    emptyTitle: 'No available rooms',
+    emptyDescription: 'No rooms are currently marked available.',
+    icon: DoorOpen,
+    color: 'text-green-600',
+  },
+  apartments: {
+    label: 'Apartments',
+    description: 'Rooms with room type Apartment, including rooms inside properties.',
+    emptyTitle: 'No apartments',
+    emptyDescription: 'No rooms have room type Apartment.',
+    icon: Building,
+    color: 'text-rose-600',
+  },
+  verified: {
+    label: 'Verified',
+    description: 'Rooms approved by admin. Verified rooms can still be marked unavailable.',
+    emptyTitle: 'No verified rooms',
+    emptyDescription: 'Approve a room to see it here.',
+    icon: BadgeCheck,
+    color: 'text-emerald-600',
+  },
+  unverified: {
+    label: 'Unverified',
+    description: 'Rooms waiting for admin approval, including rooms inside properties.',
+    emptyTitle: 'No unverified rooms',
+    emptyDescription: 'Every room has been approved.',
+    icon: Clock,
+    color: 'text-amber-600',
+  },
+  properties: {
+    label: 'Properties',
+    description:
+      'Property pages with their own rooms. Pending properties, pending edits and pending rooms are shown first.',
+    emptyTitle: 'No property pages yet',
+    emptyDescription: 'Property pages created by owners will appear here.',
+    icon: Building2,
+    color: 'text-indigo-600',
+  },
+  single: {
+    label: 'Single rooms',
+    description: 'Rooms with room type Single, including rooms inside properties.',
+    emptyTitle: 'No single rooms',
+    emptyDescription: 'No rooms have room type Single.',
+    icon: BedSingle,
+    color: 'text-sky-600',
+  },
+  bedsitter: {
+    label: 'Bedsitters',
+    description: 'Rooms with room type Bedsitter, including rooms inside properties.',
+    emptyTitle: 'No bedsitters',
+    emptyDescription: 'No rooms have room type Bedsitter.',
+    icon: BedDouble,
+    color: 'text-purple-600',
+  },
+};
+
+const DASHBOARD_PAGES: DashboardPageConfig[] = ADMIN_DASHBOARD_PAGE_ORDER.map(
+  (key) => ({ key, ...DASHBOARD_PAGE_DETAILS[key] })
+);
 
 const digitsOnly = (value?: string | null) => (value || '').replace(/\D/g, '');
 
-const matchesRoomSearch = (room: Room, rawQuery: string) => {
+const matchesRoomSearch = (room: Room, rawQuery: string, propertyName?: string) => {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return true;
 
@@ -85,6 +158,7 @@ const matchesRoomSearch = (room: Room, rawQuery: string) => {
     room.id,
     room.landlord_phone,
     room.user_phone,
+    propertyName,
   ];
 
   if (textValues.some((value) => (value || '').toLowerCase().includes(query))) {
@@ -172,8 +246,8 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isCreateMode, setIsCreateMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activePage, setActivePage] = useState<DashboardPage>('rooms');
-  const [hiddenFilters, setHiddenFilters] = useState<HideKey[]>([]);
+  const [activePage, setActivePage] = useState<AdminDashboardPage>('total');
+  const pagePanelRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragActiveRef = useRef(false);
   const lastDragEndRef = useRef(0);
@@ -228,58 +302,52 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     fetchProperties();
   }, []);
 
-  const stats = useMemo(
-    () => ({
-      total: rooms.length,
-      vacant: rooms.filter((room) => room.status === 'vacant').length,
-      verified: rooms.filter((room) => room.verification).length,
-      unverified: rooms.filter((room) => !room.verification).length,
-      single: rooms.filter((room) => room.room_type === 'single').length,
-      bedsitter: rooms.filter((room) => room.room_type === 'bedsitter').length,
-      apartments: rooms.filter((room) => room.room_type === 'apartment').length,
-      properties: properties.length,
-    }),
-    [rooms, properties]
+  // Card totals are derived from the same page predicates as the page lists.
+  const stats = useMemo(() => {
+    const next = {} as Record<AdminDashboardPage, number>;
+    for (const page of ADMIN_DASHBOARD_PAGE_ORDER) {
+      next[page] =
+        page === 'properties'
+          ? properties.length
+          : rooms.filter((room) => roomMatchesDashboardPage(room, page)).length;
+    }
+    return next;
+  }, [rooms, properties]);
+
+  const sortedRooms = useMemo(() => sortRoomsPendingFirst(rooms), [rooms]);
+
+  const propertyNameById = useMemo(
+    () => new Map(properties.map((property) => [property.id, property.name])),
+    [properties]
   );
 
-  const isHidden = (key: HideKey) => hiddenFilters.includes(key);
-
-  const toggleHidden = (key: HideKey) => {
-    setHiddenFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
-    );
-  };
-
-  // Rooms page = independent rooms only. Property rooms are always reviewed
-  // inside their property on the Properties page.
-  const independentRooms = useMemo(
-    () => sortRoomsPendingFirst(rooms.filter((room) => !room.property_id)),
-    [rooms]
-  );
-
-  const pendingIndependentCount = useMemo(
-    () => independentRooms.filter((room) => !room.verification).length,
-    [independentRooms]
-  );
+  // Every metric card is its own page. Room pages include independent rooms
+  // and rooms inside properties; the Properties page lists property cards.
+  const pageRooms = useMemo(() => {
+    if (activePage === 'properties') return [];
+    return sortedRooms.filter((room) => roomMatchesDashboardPage(room, activePage));
+  }, [sortedRooms, activePage]);
 
   const filteredRooms = useMemo(
     () =>
-      independentRooms.filter((room) => {
-        if (!matchesRoomSearch(room, searchQuery)) return false;
-        if (hiddenFilters.includes('vacant') && room.status === 'vacant') return false;
-        if (hiddenFilters.includes('verified') && room.verification) return false;
-        if (hiddenFilters.includes('unverified') && !room.verification) return false;
-        if (hiddenFilters.includes('single') && room.room_type === 'single') return false;
-        if (hiddenFilters.includes('bedsitter') && room.room_type === 'bedsitter') return false;
-        if (hiddenFilters.includes('apartments') && room.room_type === 'apartment') return false;
-        return true;
-      }),
-    [independentRooms, searchQuery, hiddenFilters]
+      pageRooms.filter((room) =>
+        matchesRoomSearch(
+          room,
+          searchQuery,
+          room.property_id ? propertyNameById.get(room.property_id) : undefined
+        )
+      ),
+    [pageRooms, searchQuery, propertyNameById]
   );
 
-  const hasRoomHiddenFilters = useMemo(
-    () => hiddenFilters.some((key) => key !== 'properties'),
-    [hiddenFilters]
+  const pendingPageCount = useMemo(
+    () => pageRooms.filter((room) => !room.verification).length,
+    [pageRooms]
+  );
+
+  const filteredPendingCount = useMemo(
+    () => filteredRooms.filter((room) => !room.verification).length,
+    [filteredRooms]
   );
 
   const pendingPropertyCount = useMemo(
@@ -293,20 +361,18 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
   );
 
   const filteredProperties = useMemo(() => {
-    if (hiddenFilters.includes('properties')) return [];
+    if (!searchQuery.trim()) return sortedProperties;
 
-    return sortedProperties.filter((property) => {
-      if (!searchQuery.trim()) return true;
-
-      return (
+    return sortedProperties.filter(
+      (property) =>
         matchesPropertySearch(property, searchQuery) ||
         rooms.some(
           (room) =>
-            room.property_id === property.id && matchesRoomSearch(room, searchQuery)
+            room.property_id === property.id &&
+            matchesRoomSearch(room, searchQuery, property.name)
         )
-      );
-    });
-  }, [sortedProperties, rooms, searchQuery, hiddenFilters]);
+    );
+  }, [sortedProperties, rooms, searchQuery]);
 
   const reviewPropertyRooms = useMemo(
     () =>
@@ -318,22 +384,17 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
 
   const handleDragEnd = async (result: DropResult) => {
     if (!result.destination) return;
-    // Reordering while a search/filter is active would move invisible rooms.
-    if (searchQuery.trim() || hasRoomHiddenFilters) return;
+    // Reordering while search is active would move rooms hidden by the search.
+    if (searchQuery.trim() || activePage === 'properties') return;
 
-    const sourceIndex = result.source.index;
-    const destinationIndex = result.destination.index;
-    if (sourceIndex === destinationIndex) return;
+    const reordered = reorderRoomsOnDashboard(
+      sortedRooms,
+      pageRooms,
+      result.source.index,
+      result.destination.index
+    );
+    if (!reordered) return;
 
-    const moved = independentRooms[sourceIndex];
-    const destinationRoom = independentRooms[destinationIndex];
-    if (!moved) return;
-    // Pending rooms must stay above approved rooms on the dashboard.
-    if (destinationRoom && destinationRoom.verification !== moved.verification) return;
-
-    const reordered = [...independentRooms];
-    reordered.splice(sourceIndex, 1);
-    reordered.splice(destinationIndex, 0, moved);
     const positionById = new Map(reordered.map((room, idx) => [room.id, idx + 1]));
 
     setRooms((prev) =>
@@ -345,9 +406,11 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     );
 
     for (const room of reordered) {
+      const nextPosition = positionById.get(room.id) as number;
+      if (room.position === nextPosition) continue;
       try {
         const { error } = await roomsApi.updateRoom(room.id, {
-          position: positionById.get(room.id) as number,
+          position: nextPosition,
         });
         if (error) throw error;
       } catch (err) {
@@ -422,6 +485,25 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     navigate('/');
   };
 
+  const stepPage = (direction: -1 | 1) => {
+    setActivePage((current) => {
+      const index = ADMIN_DASHBOARD_PAGE_ORDER.indexOf(current);
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= ADMIN_DASHBOARD_PAGE_ORDER.length) return current;
+      return ADMIN_DASHBOARD_PAGE_ORDER[nextIndex];
+    });
+  };
+
+  const openDashboardPage = (page: AdminDashboardPage) => {
+    setActivePage(page);
+    const panel = pagePanelRef.current;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    if (rect.top < 0 || rect.top > window.innerHeight - 160) {
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   const handleTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
     const touch = event.touches[0];
     touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
@@ -441,10 +523,10 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     // Ignore vertical scrolling and taps; only accept clear horizontal swipes.
     if (Math.abs(deltaX) < 60 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.4) return;
 
-    if (deltaX < 0 && activePage === 'rooms') {
-      setActivePage('properties');
-    } else if (deltaX > 0 && activePage === 'properties') {
-      setActivePage('rooms');
+    if (deltaX < 0) {
+      stepPage(1);
+    } else if (deltaX > 0) {
+      stepPage(-1);
     }
   };
 
@@ -456,77 +538,15 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     );
   }
 
-  const statCards: StatCard[] = [
-    {
-      key: 'total',
-      label: 'Total rooms',
-      value: stats.total,
-      icon: Home,
-      color: 'text-blue-600',
-      hint: 'Every room in the database',
-    },
-    {
-      key: 'vacant',
-      label: 'Available',
-      value: stats.vacant,
-      icon: Eye,
-      color: 'text-green-600',
-      hint: 'Hide available rooms',
-    },
-    {
-      key: 'apartments',
-      label: 'Apartments',
-      value: stats.apartments,
-      icon: Building,
-      color: 'text-rose-600',
-      hint: 'Hide apartments',
-    },
-    {
-      key: 'verified',
-      label: 'Verified',
-      value: stats.verified,
-      icon: Users,
-      color: 'text-emerald-600',
-      hint: 'Hide verified rooms',
-    },
-    {
-      key: 'unverified',
-      label: 'Unverified',
-      value: stats.unverified,
-      icon: Layers,
-      color: 'text-amber-600',
-      hint: 'Hide unverified rooms',
-    },
-    {
-      key: 'properties',
-      label: 'Properties',
-      value: stats.properties,
-      icon: Building2,
-      color: 'text-indigo-600',
-      hint: 'Hide property pages',
-    },
-    {
-      key: 'single',
-      label: 'Single rooms',
-      value: stats.single,
-      icon: Home,
-      color: 'text-sky-600',
-      hint: 'Hide single rooms',
-    },
-    {
-      key: 'bedsitter',
-      label: 'Bedsitters',
-      value: stats.bedsitter,
-      icon: BedDouble,
-      color: 'text-purple-600',
-      hint: 'Hide bedsitters',
-    },
-  ];
-
-  const hasHiddenFilters = hiddenFilters.length > 0;
+  const activePageIndex = DASHBOARD_PAGES.findIndex((page) => page.key === activePage);
+  const activePageConfig = DASHBOARD_PAGES[activePageIndex] ?? DASHBOARD_PAGES[0];
+  const previousPage = activePageIndex > 0 ? DASHBOARD_PAGES[activePageIndex - 1] : null;
+  const nextPage =
+    activePageIndex >= 0 && activePageIndex < DASHBOARD_PAGES.length - 1
+      ? DASHBOARD_PAGES[activePageIndex + 1]
+      : null;
   const searchActive = searchQuery.trim().length > 0;
-  const dragLocked = searchActive || hasRoomHiddenFilters;
-  const propertiesHidden = isHidden('properties');
+  const dragLocked = searchActive;
 
   return (
     <div className="min-h-screen max-w-full overflow-x-hidden bg-gray-50">
@@ -569,209 +589,167 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
           />
         </div>
 
-        {/* Stats — the number is always visible; the eye hides that category */}
+        {/* Metric cards — tap a card to open its page */}
         <div className="mt-6">
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
               Overview
             </p>
-            {hasHiddenFilters && (
-              <button
-                type="button"
-                onClick={() => setHiddenFilters([])}
-                className="text-xs font-semibold text-blue-600 underline"
-              >
-                Show all hidden categories
-              </button>
-            )}
+            <p className="text-xs text-gray-500">Tap a card to open its page</p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {statCards.map((stat) => {
-              const hideKey = stat.key === 'total' ? null : stat.key;
-              const hidden = hideKey ? isHidden(hideKey) : false;
-              const Icon = stat.icon;
+            {DASHBOARD_PAGES.map((page) => {
+              const Icon = page.icon;
+              const active = activePage === page.key;
               return (
-                <Card
-                  key={stat.key}
-                  className={hidden ? 'border-amber-200 bg-amber-50/40' : ''}
+                <button
+                  key={page.key}
+                  type="button"
+                  onClick={() => openDashboardPage(page.key)}
+                  aria-pressed={active}
+                  aria-label={`${page.label}: ${stats[page.key]} — open page`}
+                  className="rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                 >
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className={`text-2xl font-bold ${stat.color}`}>{stat.value}</div>
-                        <div className="truncate text-sm text-gray-600">{stat.label}</div>
-                        {hidden && (
-                          <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-amber-700">
-                            Hidden from list
+                  <Card
+                    className={`h-full transition-all ${
+                      active
+                        ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-100'
+                        : 'hover:border-blue-200 hover:shadow-sm'
+                    }`}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className={`text-2xl font-bold ${page.color}`}>
+                            {stats[page.key]}
                           </div>
-                        )}
+                          <div className="truncate text-sm font-medium text-gray-600">
+                            {page.label}
+                          </div>
+                        </div>
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${page.color} ${
+                            active ? 'opacity-100' : 'opacity-50'
+                          }`}
+                        />
                       </div>
-                      <div className="flex flex-col items-center gap-1">
-                        <Icon className={`h-4 w-4 ${stat.color} opacity-50`} />
-                        {hideKey && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => toggleHidden(hideKey)}
-                            className="h-7 w-7 p-0"
-                            title={hidden ? `Show ${stat.label.toLowerCase()}` : stat.hint}
-                            aria-label={hidden ? `Show ${stat.label}` : stat.hint}
-                          >
-                            {hidden ? (
-                              <EyeOff className="h-4 w-4 text-amber-600" />
-                            ) : (
-                              <Eye className="h-4 w-4 text-gray-500" />
-                            )}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                    </CardContent>
+                  </Card>
+                </button>
               );
             })}
           </div>
         </div>
 
-        {/* Rooms page + swipeable Properties page */}
-        <div className="mt-6">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="tablist"
-              aria-label="Admin dashboard pages"
-              className="grid w-full grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1 shadow-sm sm:w-auto sm:min-w-[430px]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activePage === 'rooms'}
-                onClick={() => setActivePage('rooms')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                  activePage === 'rooms'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                <Home className="h-4 w-4 shrink-0" />
-                <span>Rooms</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    activePage === 'rooms'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-gray-100 text-gray-600'
-                  }`}
-                >
-                  {independentRooms.length}
-                </span>
-                {pendingIndependentCount > 0 && (
-                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                    {pendingIndependentCount} pending
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activePage === 'properties'}
-                onClick={() => setActivePage('properties')}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                  activePage === 'properties'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                <Building2 className="h-4 w-4 shrink-0" />
-                <span>Properties</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    activePage === 'properties'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-gray-100 text-gray-600'
-                  }`}
-                >
-                  {properties.length}
-                </span>
-                {pendingPropertyCount > 0 && (
-                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                    {pendingPropertyCount} pending
-                  </span>
-                )}
-              </button>
+        {/* Swipeable metric pages */}
+        <div
+          ref={pagePanelRef}
+          className="mt-6 scroll-mt-4"
+          style={{ touchAction: 'pan-y' }}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 rounded-full bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700">
+                Page {activePageIndex + 1} of {DASHBOARD_PAGES.length}
+              </span>
+              <span className="truncate text-sm font-semibold text-gray-900">
+                {activePageConfig.label}
+              </span>
             </div>
-            <p className="hidden items-center gap-1.5 text-xs text-gray-500 sm:flex">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Swipe left or right between Rooms and Properties
-              <ArrowRight className="h-3.5 w-3.5" />
-            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => stepPage(-1)}
+                disabled={!previousPage}
+                aria-label={
+                  previousPage ? `Previous page: ${previousPage.label}` : 'Previous page'
+                }
+                title={previousPage ? `Previous: ${previousPage.label}` : undefined}
+              >
+                <ArrowLeft className="h-4 w-4 sm:mr-1" />
+                <span className="hidden sm:inline">Previous</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => stepPage(1)}
+                disabled={!nextPage}
+                aria-label={nextPage ? `Next page: ${nextPage.label}` : 'Next page'}
+                title={nextPage ? `Next: ${nextPage.label}` : undefined}
+              >
+                <span className="hidden sm:inline">Next</span>
+                <ArrowRight className="h-4 w-4 sm:ml-1" />
+              </Button>
+            </div>
           </div>
+          <p className="mt-1.5 hidden text-xs text-gray-500 sm:block">
+            Swipe left or right to move between metric pages. Tap an overview card to jump to its
+            page.
+          </p>
 
-          <div
-            className="mt-4"
-            style={{ touchAction: 'pan-y' }}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-          >
-            {activePage === 'rooms' ? (
-              <div role="tabpanel" aria-label="Rooms">
+          <div className="mt-3">
+            {activePage !== 'properties' ? (
+              <div role="region" aria-label={`${activePageConfig.label} page`}>
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h2 className="text-lg font-semibold text-gray-900">Rooms</h2>
-                      <p className="text-xs text-gray-500">
-                        Independent rooms only — rooms inside a property are reviewed on the
-                        Properties page.
-                      </p>
+                      <h2 className="text-lg font-semibold text-gray-900">
+                        {activePageConfig.label}
+                      </h2>
+                      <p className="text-xs text-gray-500">{activePageConfig.description}</p>
                     </div>
                     <span className="text-xs text-gray-500">
-                      {filteredRooms.length} of {independentRooms.length} shown
-                      {pendingIndependentCount > 0
-                        ? ` · ${pendingIndependentCount} pending approval first`
+                      {filteredRooms.length} of {pageRooms.length} shown
+                      {pendingPageCount > 0
+                        ? ` · ${pendingPageCount} pending approval`
                         : ''}
                     </span>
                   </div>
 
-                  {(searchActive || hasRoomHiddenFilters) && (
+                  {searchActive && pageRooms.length > 0 && (
                     <div className="mt-3 rounded-lg bg-blue-50 p-2.5 text-xs text-blue-700">
-                      {searchActive
-                        ? `${filteredRooms.length} independent room${
-                            filteredRooms.length === 1 ? '' : 's'
-                          } match "${searchQuery}". `
-                        : ''}
-                      {hasRoomHiddenFilters
-                        ? 'Some room categories are hidden by the metric eye toggles.'
-                        : ''}
+                      {filteredRooms.length} room{filteredRooms.length === 1 ? '' : 's'} on this page
+                      match &quot;{searchQuery}&quot;.
                     </div>
                   )}
 
-                  {independentRooms.length === 0 ? (
+                  {pageRooms.length === 0 ? (
                     <div className="py-10 text-center">
                       <div className="mb-3 text-5xl text-gray-300">🏠</div>
                       <h3 className="mb-1 text-base font-semibold text-gray-900">
-                        No independent rooms yet
+                        {activePageConfig.emptyTitle}
                       </h3>
                       <p className="mx-auto max-w-md text-sm text-gray-500">
-                        Rooms belonging to a property are reviewed inside that property on the
-                        Properties page.
+                        {activePageConfig.emptyDescription}
                       </p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => setActivePage('properties')}
-                      >
-                        Go to Properties
-                      </Button>
+                      {activePage === 'total' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-3"
+                          onClick={handleCreateRoom}
+                        >
+                          <Plus className="mr-1 h-4 w-4" />
+                          Add New Room
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <>
-                      {pendingIndependentCount > 0 && (
-                        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
-                          {pendingIndependentCount} room
-                          {pendingIndependentCount === 1 ? '' : 's'} pending approval shown
-                          first. Approved rooms follow below.
-                        </p>
-                      )}
+                      {filteredPendingCount > 0 &&
+                        filteredPendingCount < filteredRooms.length && (
+                          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                            {filteredPendingCount} room
+                            {filteredPendingCount === 1 ? '' : 's'} pending approval shown first.
+                            Approved rooms follow below.
+                          </p>
+                        )}
 
                       <div className="mt-4">
                         <DragDropContext
@@ -832,10 +810,27 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                                                   {room.title}
                                                 </h3>
                                                 <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-gray-500">
-                                                  <Home className="h-3 w-3 shrink-0" />
-                                                  <span>Independent room</span>
+                                                  {room.property_id ? (
+                                                    <>
+                                                      <Building2 className="h-3 w-3 shrink-0" />
+                                                      <span className="truncate">
+                                                        {propertyNameById.get(room.property_id)
+                                                          ? `Inside ${propertyNameById.get(
+                                                              room.property_id
+                                                            )}`
+                                                          : 'Inside a property'}
+                                                      </span>
+                                                    </>
+                                                  ) : (
+                                                    <>
+                                                      <Home className="h-3 w-3 shrink-0" />
+                                                      <span className="shrink-0">
+                                                        Independent room
+                                                      </span>
+                                                    </>
+                                                  )}
                                                   {room.listing_source === 'hustler' && (
-                                                    <span className="rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700">
+                                                    <span className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700">
                                                       Sourced
                                                     </span>
                                                   )}
@@ -959,8 +954,8 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                             <h3 className="mb-2 text-lg font-medium text-gray-900">No rooms found</h3>
                             <p className="text-gray-500">
                               {searchActive
-                                ? `No independent rooms match "${searchQuery}". Try a title, room ID or phone number.`
-                                : 'No rooms match the current filters.'}
+                                ? `No rooms on this page match "${searchQuery}". Try a title, property name, room ID or phone number.`
+                                : 'No rooms match this page.'}
                             </p>
                           </div>
                         )}
@@ -968,20 +963,21 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     </>
                   )}
                 </div>
-                <p className="mt-2 text-center text-[11px] text-gray-400 sm:hidden">
-                  Swipe left for Properties →
-                </p>
+                {(previousPage || nextPage) && (
+                  <p className="mt-2 text-center text-[11px] text-gray-400 sm:hidden">
+                    {previousPage ? `← Swipe right for ${previousPage.label}` : ''}
+                    {previousPage && nextPage ? ' · ' : ''}
+                    {nextPage ? `Swipe left for ${nextPage.label} →` : ''}
+                  </p>
+                )}
               </div>
             ) : (
-              <div role="tabpanel" aria-label="Properties">
+              <div role="region" aria-label="Properties page">
                 <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <h2 className="text-lg font-semibold text-gray-900">Properties</h2>
-                      <p className="text-xs text-gray-500">
-                        Property pages with their own rooms. Pending properties, pending edits and
-                        pending rooms are shown first.
-                      </p>
+                      <p className="text-xs text-gray-500">{activePageConfig.description}</p>
                     </div>
                     <span className="text-xs text-gray-500">
                       {filteredProperties.length} of {properties.length} shown
@@ -991,7 +987,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     </span>
                   </div>
 
-                  {searchActive && !propertiesHidden && (
+                  {searchActive && properties.length > 0 && (
                     <div className="mt-3 rounded-lg bg-blue-50 p-2.5 text-xs text-blue-700">
                       {`${filteredProperties.length} ${
                         filteredProperties.length === 1
@@ -1001,24 +997,14 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     </div>
                   )}
 
-                  {propertiesHidden ? (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                      <p className="text-sm text-amber-800">
-                        Property pages are hidden by the Properties metric eye toggle.
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => toggleHidden('properties')}
-                      >
-                        Show properties
-                      </Button>
-                    </div>
-                  ) : properties.length === 0 ? (
+                  {properties.length === 0 ? (
                     <div className="py-10 text-center">
                       <Building2 className="mx-auto h-10 w-10 text-gray-300" />
                       <p className="mt-2 text-sm font-medium text-gray-700">
-                        No property pages have been created yet.
+                        {activePageConfig.emptyTitle}
+                      </p>
+                      <p className="mx-auto mt-1 max-w-md text-xs text-gray-500">
+                        {activePageConfig.emptyDescription}
                       </p>
                     </div>
                   ) : filteredProperties.length === 0 ? (
@@ -1148,9 +1134,13 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     </div>
                   )}
                 </div>
-                <p className="mt-2 text-center text-[11px] text-gray-400 sm:hidden">
-                  ← Swipe right for Rooms
-                </p>
+                {(previousPage || nextPage) && (
+                  <p className="mt-2 text-center text-[11px] text-gray-400 sm:hidden">
+                    {previousPage ? `← Swipe right for ${previousPage.label}` : ''}
+                    {previousPage && nextPage ? ' · ' : ''}
+                    {nextPage ? `Swipe left for ${nextPage.label} →` : ''}
+                  </p>
+                )}
               </div>
             )}
           </div>
