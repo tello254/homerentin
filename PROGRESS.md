@@ -4,6 +4,13 @@ _Last updated: 2026-12-21_
 
 ## Latest shipped
 
+- **Granular admin review of property edits + separate Rooms/Properties admin pages (`feaf1cd`)**
+  - Approved property pages keep serving the live columns publicly. Owner/sourcer edits are staged in `details_pending` (sparse JSONB of changed keys), `rules_pending`, and `shared_images_pending`; saving values back to the live version clears those pending parts.
+  - Admin review modal (`PropertyReviewModal`) resolves each part independently: per-detail and all-detail Accept/Decline with previous (red) vs proposed (green) values; rules shown previous (red) vs proposed (green) with an editable proposed-rules textarea before Accept or Decline; added photos (Accept/Revoke), removed live photos (Accept removal/Keep image), caption changes (Accept/Decline), and unchanged photos listed separately.
+  - Images are diffed by URL: order-only changes and whitespace-only caption differences are ignored. `shared_images_pending = null` means no photo proposal, while `[]` means removal of all live photos. Fully resolved image parts normalize `shared_images_pending` to `null` and derive `pending_review` from the remaining parts.
+  - Unverified properties still write initial submissions directly to live columns and clear pending staging; `approveProperty` supports initial approval or one-step promotion of all pending parts.
+  - Admin dashboard now has swipeable Rooms / Properties pages below the metric cards: Rooms shows independent rooms only (`property_id = null`), Properties shows property pages with their own rooms, and pending rooms/properties/edits appear before approved/settled ones. Drag reordering for independent rooms is blocked across pending/approved groups, while search/filtering is active, and from triggering page swipes.
+  - Manager dashboard cards and property dialog show a pending-edit breakdown and explain that approved-property edits stay staged for admin review while the live page and rooms remain live; saved-edit toast copy distinguishes approved edits from initial submissions.
 - **Room availability lifecycle + delayed re-listing (DB-enforced)**
   - Approved rooms: taking a room off the site (occupied / pending / maintenance) is immediate. Returning an approved hidden room as vacant keeps it hidden and sets `go_live_at` 90–120 minutes in the future.
   - `set_room_status` and `manager_update_room` RPCs enforce these rules; `rooms_sync_go_live_at` trigger keeps schedules consistent on admin direct updates and preserves a pending schedule across non-status edits (e.g. title or price).
@@ -54,6 +61,9 @@ _Last updated: 2026-12-21_
 
 ## Database migration
 
+- `add_granular_property_review.sql` applied to Supabase project `cmeqhzuagqjqamgmbutx` on 2026-12-21 via the Management API.
+  - Added `properties.details_pending JSONB` and `BEFORE INSERT OR UPDATE` trigger `properties_sync_pending_review` (`sync_property_pending_review()`): clears pending staging for unverified properties, strips detail keys equal to live values, clears pending rules equal to live rules, clears raw image arrays identical to live images, and derives `pending_review` from the remaining pending parts.
+  - Existing live rows normalized: `rules_pending` cleared, `details_pending = null`, and both properties keep `pending_review = true` from pending image diffs (2 pending vs 5 live images for `blessed-apartments`, 2 vs 4 for `save-ways-apartments`).
 - `add_delayed_room_relisting.sql` applied to Supabase project `cmeqhzuagqjqamgmbutx` on 2026-12-20 via the Management API.
   - Added `rooms.go_live_at` + partial index, `next_room_go_live_at()`, `set_room_status()`, `manager_update_room()`, `sync_room_go_live_at()` trigger, and `publish_scheduled_room_relists()`.
   - `pg_cron` job `homerentin-publish-room-relists` runs every minute; run history shows successful runs.
@@ -65,12 +75,17 @@ _Last updated: 2026-12-21_
 
 ## Verification
 
-- `./node_modules/.bin/tsc --noEmit`: passed.
+- `./node_modules/.bin/tsc --noEmit`: passed after final commit `feaf1cd`.
 - Pure helper tests (`roomFilters.ts`, `propertyStatus.ts`): all price-band, room-type, live/offline status, stats, countdown, and cover-image assertions passed.
-- Live RPC lifecycle test (`test_relists.mjs`): all assertions passed with temp rows cleaned up — immediate approved takedown, 90–120 min relist schedule, repeat-tap schedule stability, cancel relist, due promotion, unverified → admin approval goes live immediately, manager field edit and title-only edit preserve schedule, saving vacant while scheduled keeps schedule, admin direct vacate/status changes clear schedule, non-status direct edit preserves schedule, public visibility filtering, invalid status rejection, unverified scheduled rows skipped by promotion.
-- `npm run build`: passed; SEO generator found 11 verified rooms and 2 verified properties with active rooms, and wrote 20 URLs.
-- Built bundle contains the combined `Filters` dropdown, `Filter rooms`, `Only available rooms are shown`, `Available` / `Unavailable`, `Mark available` / `Mark unavailable`, and `Property not live — no available approved room`; old `Unoccupied` / `Occupied` / `Mark occupied` / `Mark vacant` wording is absent from production assets.
-- ESLint on touched files: no new issues; 9 pre-existing `no-explicit-any` errors remain in `RoomEditModal.tsx` and `supabase.ts`.
+- Pure helper tests (`propertyChanges.ts`, `test_property_changes.mjs`): staging/preserving fields, sparse pending detail filtering, rules diffing, image add/remove/caption diffing (URL-based, ignoring order and whitespace), per-item and whole-part accept/decline/revoke/keep, pending normalization and `pending_review` derivation, part independence, empty-array all-photo removal, summary formatting, and pending-first room/property sorting all passed.
+- Live REST/trigger integration tests against Supabase:
+  - `test_live_review.mjs`: trigger normalization and staged/resolve flow passed with temp row cleaned up — unverified insert clears pending fields and forces `pending_review=false`; owner edits stage details/rules/photos without overwriting live columns; edited rules accepted with pending rules cleared; photo edits declined; details declined; `pending_review` cleared. SQL trigger checks also confirmed equal detail values filtered, equal rules cleared, and identical raw images cleared.
+  - `test_relists.mjs` (previous release): all assertions passed with temp rows cleaned up — immediate approved takedown, 90–120 min relist schedule, repeat-tap schedule stability, cancel relist, due promotion, unverified → admin approval goes live immediately, manager field edit and title-only edit preserve schedule, saving vacant while scheduled keeps schedule, admin direct vacate/status changes clear schedule, non-status direct edit preserves schedule, public visibility filtering, invalid status rejection, unverified scheduled rows skipped by promotion.
+- `npm run build`: passed (latest assets `index-DsjptJlY.js`, `index-BEGWeEQz.css`, `AdminDashboard-s2mXGSPo.js`, `Index-CEJFWrFU.js`); SEO generator found 10 verified rooms and 1 verified property with active rooms, and generated the landing pages and 18-URL sitemap.
+- ESLint on touched files for this release (`propertyChanges.ts`, `PropertyReviewModal.tsx`, `PropertyFormModal.tsx`, `AdminDashboard.tsx`, `PropertyStatusBadge.tsx`, `ManagerDashboard.tsx`): clean. Pre-existing `no-explicit-any` errors remain in `supabase.ts` (4) and `RoomEditModal.tsx`.
+- Previous release checks: built bundle contained the combined `Filters` dropdown and Available/Unavailable wording; old `Unoccupied` / `Occupied` / `Mark occupied` / `Mark vacant` wording absent from production assets. Share/fingerprint helper tests: 7 Web Share/clipboard/cancel/fallback cases plus SHA-256 fingerprint caching passed.
+- Runtime browser smoke test: not run yet (no Chromium/Playwright on device).
+- Netlify deploy: live for commit `feaf1cd`; app shell `assets/index-DsjptJlY.js` with CSS `assets/index-BEGWeEQz.css` is serving. `/`, `/property/save-ways-apartments/`, `/room/0321344/`, `/manager/moses%20xavier`, and `/sitemap.xml` return 200; `/property/blessed-apartments/` returns 404 as expected because it has no approved available room (Offline status behavior); the sitemap contains 18 URLs. Deployed chunks: `AdminDashboard-s2mXGSPo.js` contains `Pending edits — resolve each part independently`, `Proposed rules (editable)`, `Removed from live`, `Accept removal`, `Keep image`, `Accept photo`, `Swipe left for Properties`, `Swipe right for Rooms`, `Independent rooms only`, and `Review pending edits`; `Index-CEJFWrFU.js` contains the new saved-edit toast copy, `Edits awaiting admin review:`, and `Pending admin review:`. Old `All listings` / `Independent rooms (` strings are absent from the deployed Admin chunk.
 - Previous release live RPC verification (temporary accounts cleaned up afterward; 7 groups passed):
   - owner role idempotent; owner→sourcer, invalid role, and missing user rejected;
   - DB trigger blocks direct REST owner→sourcer update;
@@ -80,14 +95,14 @@ _Last updated: 2026-12-21_
   - first role choice locks both sourcer and owner accounts, with trigger blocking direct change;
   - legacy 4-arg `create_user` still works and first-login claim links the device.
   - Post-cleanup database state: 5 users, 0 device locks.
-- Share/fingerprint helper tests: 7 Web Share/clipboard/cancel/fallback cases plus SHA-256 fingerprint caching passed.
-- Runtime browser smoke test: not run yet (no Chromium/Playwright on device).
-- Netlify deploy: live for commit `7519a53`; app shell `assets/index-lavhpy0t.js` with CSS `assets/index-BTV-uoRy.css` is serving. `/`, `/property/save-ways-apartments/`, `/room/0321344/`, `/manager/moses%20xavier`, and `/sitemap.xml` return 200, and the sitemap contains 20 URLs. Deployed chunks contain the updated UI: `PropertyPage-DvErQkd6.js` (`Open room filters`, `Filter rooms`, `Only available rooms are shown`), `Index-HMpRvqwm.js` (`Mark available`, `Mark unavailable`, `Unavailable / hidden`), `AdminDashboard-BSsKSYzF.js` (`Property not live — no available approved room`), plus `Available` / `Unavailable` in `RoomModal-C2rU1WsY.js`, `RoomPage-BLAeuVnt.js`, `ManagerPage-a3l9O6Ky.js`, and `HustlerPage-DW83-6dr.js`. Old `Unoccupied` / `Mark occupied` / `Mark vacant` strings are gone from production assets.
 
 ## Key files
 
+- `add_granular_property_review.sql`
 - `add_delayed_room_relisting.sql`
 - `add_manager_roles_and_device_locks.sql`
+- `src/lib/propertyChanges.ts`
+- `src/components/PropertyReviewModal.tsx`
 - `src/lib/roomFilters.ts`
 - `src/lib/propertyStatus.ts`
 - `src/components/PropertyStatusBadge.tsx`
@@ -114,5 +129,5 @@ _Last updated: 2026-12-21_
 
 ## Open items
 
-- Smoke test the deployed Netlify build on a phone: property room dropdown filters and dynamic price bands, manager dashboard property cards, room occupancy/re-list countdown and cancel actions, offline property status, share sheets, `/manager/:username`, niche chooser locking, and the device gate.
+- Smoke test the deployed Netlify build on a phone: granular admin property review (details red/green, editable rules, per-photo accept/revoke/keep, caption review, part independence), Admin Rooms/Properties swipe pages and drag guard, manager pending breakdown/toasts, property room dropdown filters and dynamic price bands, manager dashboard property cards, room occupancy/re-list countdown and cancel actions, offline property status, share sheets, `/manager/:username`, niche chooser locking, and the device gate.
 - Optional cleanup of pre-existing `no-explicit-any` ESLint errors in older code.
