@@ -175,7 +175,12 @@ const RoomPage = () => {
             <p className="text-kisu-green text-xl font-bold mt-2">KES {room.price.toLocaleString()}</p>
             <p className="flex items-center text-gray-700 mt-2">
               <MapPin className="w-4 h-4 mr-1" />
-              {room.location || 'Kisii'} · {room.room_type} · {room.status}
+              {room.location || 'Kisii'} · {room.room_type} ·{' '}
+              {room.status === 'vacant'
+                ? 'Available'
+                : room.status === 'occupied'
+                  ? 'Unavailable'
+                  : room.status}
             </p>
             {(room.distance_from_campus || room.time_from_campus) && (
               <p className="text-gray-600 mt-1">
@@ -202,7 +207,7 @@ const RoomPage = () => {
                     More rooms at {property.name}
                   </span>
                   <span className="block text-xs text-gray-500">
-                    Shared facilities, house rules and other vacant rooms.
+                    Shared facilities, house rules and other available rooms.
                   </span>
                 </span>
               </Link>

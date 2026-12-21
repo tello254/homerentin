@@ -110,8 +110,11 @@ const matchesPropertySearch = (property: Property, rawQuery: string) => {
   return false;
 };
 
-const roomStatusLabel = (status: string) =>
-  status === 'vacant' ? 'Unoccupied' : status.charAt(0).toUpperCase() + status.slice(1);
+const roomStatusLabel = (status: string) => {
+  if (status === 'vacant') return 'Available';
+  if (status === 'occupied') return 'Unavailable';
+  return status.charAt(0).toUpperCase() + status.slice(1);
+};
 
 const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => {
   const navigate = useNavigate();
@@ -163,7 +166,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
       alert(
         hasLiveRoom
           ? 'Property page approved and live.'
-          : 'Property page approved. It stays Offline until it has an approved, unoccupied room.'
+          : 'Property page approved. It stays Offline until it has an approved, available room.'
       );
     } catch (err) {
       console.error('Failed to approve property:', err);
@@ -309,7 +312,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
       alert(
         room.status === 'vacant'
           ? 'Room approved and live now!'
-          : 'Room approved. It will go live as soon as it is marked vacant.'
+          : 'Room approved. It will go live as soon as it is marked available.'
       );
     } catch (err) {
       console.error('Failed to approve room:', err);
@@ -384,19 +387,19 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     },
     {
       key: 'vacant',
-      label: 'Unoccupied',
+      label: 'Available',
       value: stats.vacant,
       icon: Eye,
       color: 'text-green-600',
-      hint: 'Hide unoccupied rooms',
+      hint: 'Hide available rooms',
     },
     {
       key: 'occupied',
-      label: 'Occupied',
+      label: 'Unavailable',
       value: stats.occupied,
       icon: EyeOff,
       color: 'text-red-600',
-      hint: 'Hide occupied rooms',
+      hint: 'Hide unavailable rooms',
     },
     {
       key: 'verified',
@@ -624,14 +627,14 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                         <p className="truncate text-xs text-gray-500">{property.user_phone}</p>
                         <p className="mt-1 text-xs font-medium text-gray-700">
                           {statsHere.total} room{statsHere.total === 1 ? '' : 's'} · {statsHere.live}{' '}
-                          live · {statsHere.occupied} occupied
+                          live · {statsHere.occupied} unavailable
                           {statsHere.pendingApproval > 0
                             ? ` · ${statsHere.pendingApproval} pending approval`
                             : ''}
                         </p>
                         {property.verification && statsHere.live === 0 && (
                           <p className="mt-1 rounded-md bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700">
-                            Property not live — no unoccupied approved room.
+                            Property not live — no available approved room.
                           </p>
                         )}
                         {statsHere.scheduled > 0 && (
@@ -915,7 +918,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                     {reviewPropertyStatus?.status === 'pending'
                       ? 'New property page awaiting approval'
                       : reviewPropertyStatus?.status === 'offline'
-                        ? 'Approved property, but not live while it has no unoccupied approved room'
+                        ? 'Approved property, but not live while it has no available approved room'
                         : 'Live property page'}
                     {reviewPropertyStatus?.hasPendingEdits ? ' — new edits waiting for review' : ''}
                   </p>
@@ -925,7 +928,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                   {[
                     { label: 'Rooms', value: reviewPropertyStats.total },
                     { label: 'Live rooms', value: reviewPropertyStats.live },
-                    { label: 'Occupied', value: reviewPropertyStats.occupied },
+                    { label: 'Unavailable', value: reviewPropertyStats.occupied },
                     { label: 'Pending rooms', value: reviewPropertyStats.pendingApproval },
                   ].map((item) => (
                     <div key={item.label} className="rounded-lg bg-gray-50 p-2 text-center">
@@ -943,7 +946,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                   <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
                     {reviewPropertyStats.scheduled} room
                     {reviewPropertyStats.scheduled === 1 ? '' : 's'} scheduled to re-list
-                    automatically (90–120 minutes after being marked vacant).
+                    automatically (90–120 minutes after being marked available).
                   </p>
                 )}
 

@@ -64,11 +64,11 @@ export function getPropertyStatus(
 
   let description: string;
   if (status === 'pending') {
-    description = 'Awaiting admin approval. The property page goes live once approved and it has an unoccupied approved room.';
+    description = 'Awaiting admin approval. The property page goes live once approved and it has an available approved room.';
   } else if (status === 'offline') {
-    description = 'Property not live — no unoccupied approved room. It goes live automatically when an approved room is vacant.';
+    description = 'Property not live — no available approved room. It goes live automatically when an approved room becomes available.';
   } else {
-    description = 'Live on HomeRentin. Renters can open this property page and see its unoccupied rooms.';
+    description = 'Live on HomeRentin. Renters can open this property page and see its available rooms.';
   }
 
   return {

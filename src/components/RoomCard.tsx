@@ -165,8 +165,10 @@ const RoomCard = ({ room, onClick, onBookmark, onImageClick, isBookmarked, showB
         <div className="absolute top-2 right-2">
           <Badge className={`text-xs px-2 py-1 ${getStatusColor(room.status)}`}>
             {room.status === 'vacant'
-              ? 'Unoccupied'
-              : room.status.charAt(0).toUpperCase() + room.status.slice(1)}
+              ? 'Available'
+              : room.status === 'occupied'
+                ? 'Unavailable'
+                : room.status.charAt(0).toUpperCase() + room.status.slice(1)}
           </Badge>
         </div>
       </div>

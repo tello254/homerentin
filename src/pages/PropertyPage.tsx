@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, MapPin, MessageCircle, Share2, ShieldCheck } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  MessageCircle,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { propertiesApi, type Property, type PropertyImage, type Room } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
@@ -9,6 +17,7 @@ import SharedFacilitiesGallery from '@/components/SharedFacilitiesGallery';
 import SharedFacilityLightbox from '@/components/SharedFacilityLightbox';
 import RoomCard from '@/components/RoomCard';
 import RoomModal from '@/components/RoomModal';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -38,6 +47,7 @@ const PropertyPage = () => {
   const [isAuthenticated] = useState(() => !!localStorage.getItem('currentUser'));
   const [roomTypeFilter, setRoomTypeFilter] = useState('all');
   const [priceFilter, setPriceFilter] = useState('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +58,7 @@ const PropertyPage = () => {
     setRooms([]);
     setRoomTypeFilter('all');
     setPriceFilter('all');
+    setFiltersOpen(false);
 
     // One request returns the property and its rooms, so the hero photo can
     // start downloading immediately instead of waiting for a second query.
@@ -115,6 +126,8 @@ const PropertyPage = () => {
   );
 
   const filtersActive = roomTypeFilter !== 'all' || priceFilter !== 'all';
+  const activeFilterCount =
+    (roomTypeFilter !== 'all' ? 1 : 0) + (priceFilter !== 'all' ? 1 : 0);
 
   const clearRoomFilters = () => {
     setRoomTypeFilter('all');
@@ -125,7 +138,7 @@ const PropertyPage = () => {
     if (!property) return;
     const result = await shareLink({
       title: `${property.name} — Rooms in ${property.location || 'Kisii'} | HomeRentin`,
-      text: `${property.name} in ${property.location || 'Kisii'}: ${rooms.length} unoccupied room${
+      text: `${property.name} in ${property.location || 'Kisii'}: ${rooms.length} available room${
         rooms.length === 1 ? '' : 's'
       } on HomeRentin.`,
       url: siteUrl(`/property/${encodeURIComponent(property.public_slug)}`),
@@ -140,7 +153,7 @@ const PropertyPage = () => {
       ? `${property.name} — rooms in ${property.location || 'Kisii'} | HomeRentin`
       : 'Rental property | HomeRentin',
     description: property
-      ? `${property.name} in ${property.location || 'Kisii'}. Shared facilities, house rules and ${rooms.length} unoccupied room${rooms.length === 1 ? '' : 's'}. Contact HomeRentin to arrange a viewing.`
+      ? `${property.name} in ${property.location || 'Kisii'}. Shared facilities, house rules and ${rooms.length} available room${rooms.length === 1 ? '' : 's'}. Contact HomeRentin to arrange a viewing.`
       : 'View this rental property on HomeRentin.',
     path: `/property/${encodeURIComponent(slug)}`,
     image: heroImage || undefined,
@@ -229,7 +242,7 @@ const PropertyPage = () => {
           <div className="mx-auto max-w-xl py-16 text-center">
             <h1 className="mb-2 text-2xl font-bold text-gray-900">Property not live</h1>
             <p className="mb-4 text-gray-600">
-              This property is offline right now because it has no unoccupied approved rooms.
+              This property is offline right now because it has no available approved rooms.
               Check back soon or browse other homes.
             </p>
             <Link
@@ -345,7 +358,7 @@ const PropertyPage = () => {
                 <div className="px-2 py-3 text-center sm:px-3">
                   <p className="text-lg font-bold text-gray-900 sm:text-xl">{rooms.length}</p>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-                    Unoccupied rooms
+                    Available rooms
                   </p>
                 </div>
                 <div className="px-2 py-3 text-center sm:px-3">
@@ -430,80 +443,112 @@ const PropertyPage = () => {
             </div>
 
             <section className="mt-8">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-xl font-bold text-gray-900">Available rooms</h2>
                   <p className="text-sm text-gray-500">
-                    Only unoccupied rooms are shown. Occupied rooms are hidden automatically.
+                    Only available rooms are shown. Unavailable rooms are hidden automatically.
                   </p>
                 </div>
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-gray-600 shadow-sm">
-                  {filtersActive ? `${filteredRooms.length} of ${rooms.length}` : rooms.length} room
-                  {rooms.length === 1 ? '' : 's'}
-                </span>
-              </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-gray-600 shadow-sm">
+                    {filtersActive ? `${filteredRooms.length} of ${rooms.length}` : rooms.length} room
+                    {rooms.length === 1 ? '' : 's'}
+                  </span>
 
-              <div className="mb-4 grid gap-3 rounded-2xl border border-gray-100 bg-white p-3 shadow-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end sm:p-4">
-                <div className="min-w-0">
-                  <label
-                    htmlFor="property-room-type-filter"
-                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
-                  >
-                    Room type
-                  </label>
-                  <Select value={roomTypeFilter} onValueChange={setRoomTypeFilter}>
-                    <SelectTrigger
-                      id="property-room-type-filter"
-                      className="h-11 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
-                      aria-label="Filter rooms by room type"
+                  <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label="Open room filters"
+                        className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-sm transition-colors ${
+                          filtersActive
+                            ? 'border-green-200 bg-green-50 text-kisu-green'
+                            : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        Filters
+                        {activeFilterCount > 0 && (
+                          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-kisu-green px-1 text-[10px] font-bold text-white">
+                            {activeFilterCount}
+                          </span>
+                        )}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="end"
+                      sideOffset={8}
+                      className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border-gray-100 p-4 shadow-lg"
                     >
-                      <SelectValue placeholder="All room types" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All room types</SelectItem>
-                      {roomTypeOptions.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-gray-900">Filter rooms</p>
+                        {filtersActive && (
+                          <button
+                            type="button"
+                            onClick={clearRoomFilters}
+                            className="text-xs font-semibold text-kisu-green underline-offset-2 hover:underline"
+                          >
+                            Clear filters
+                          </button>
+                        )}
+                      </div>
 
-                <div className="min-w-0">
-                  <label
-                    htmlFor="property-price-filter"
-                    className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
-                  >
-                    Price range
-                  </label>
-                  <Select value={priceFilter} onValueChange={setPriceFilter}>
-                    <SelectTrigger
-                      id="property-price-filter"
-                      className="h-11 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
-                      aria-label="Filter rooms by price range"
-                    >
-                      <SelectValue placeholder="All prices" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {priceBands.map((band) => (
-                        <SelectItem key={band.id} value={band.id}>
-                          {band.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                      <div className="mt-3 space-y-3">
+                        <div className="min-w-0">
+                          <label
+                            htmlFor="property-room-type-filter"
+                            className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                          >
+                            Room type
+                          </label>
+                          <Select value={roomTypeFilter} onValueChange={setRoomTypeFilter}>
+                            <SelectTrigger
+                              id="property-room-type-filter"
+                              className="h-10 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
+                              aria-label="Filter rooms by room type"
+                            >
+                              <SelectValue placeholder="All room types" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All room types</SelectItem>
+                              {roomTypeOptions.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
 
-                {filtersActive && (
-                  <button
-                    type="button"
-                    onClick={clearRoomFilters}
-                    className="h-11 rounded-xl px-3 text-sm font-semibold text-kisu-green underline-offset-2 hover:bg-green-50 hover:underline"
-                  >
-                    Clear filters
-                  </button>
-                )}
+                        <div className="min-w-0">
+                          <label
+                            htmlFor="property-price-filter"
+                            className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500"
+                          >
+                            Price range
+                          </label>
+                          <Select value={priceFilter} onValueChange={setPriceFilter}>
+                            <SelectTrigger
+                              id="property-price-filter"
+                              className="h-10 w-full rounded-xl border-gray-200 bg-white text-sm font-medium text-gray-900"
+                              aria-label="Filter rooms by price range"
+                            >
+                              <SelectValue placeholder="All prices" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {priceBands.map((band) => (
+                                <SelectItem key={band.id} value={band.id}>
+                                  {band.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                </div>
               </div>
 
               {filteredRooms.length === 0 ? (

@@ -127,7 +127,7 @@ const HustlerPage = () => {
               {displayName} is a property manager
             </h1>
             <p className="mb-5 text-gray-600">
-              This account shares whole properties and their vacant rooms, not independent sourced
+              This account shares whole properties and their available rooms, not independent sourced
               listings.
             </p>
             <Link
@@ -196,7 +196,7 @@ const HustlerPage = () => {
                 <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-10 text-center">
                   <p className="text-lg font-semibold text-gray-900">No available rooms right now</p>
                   <p className="mt-1 text-sm text-gray-500">
-                    {displayName} has no unoccupied sourced rooms at the moment. Check back soon.
+                    {displayName} has no available sourced rooms at the moment. Check back soon.
                   </p>
                   <Link
                     to="/"

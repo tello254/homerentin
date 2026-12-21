@@ -69,8 +69,8 @@ const statusStyles: Record<string, string> = {
 };
 
 const statusLabels: Record<string, string> = {
-  vacant: 'Unoccupied',
-  occupied: 'Occupied',
+  vacant: 'Available',
+  occupied: 'Unavailable',
   maintenance: 'Maintenance',
   pending: 'Pending',
 };
@@ -411,7 +411,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
 
       if (status === 'vacant') {
         if (!room.verification) {
-          toast.success('Marked unoccupied. It goes live immediately once an admin approves it.');
+          toast.success('Marked available. It goes live immediately once an admin approves it.');
         } else if (updated && isRoomScheduledRelist(updated)) {
           toast.success(
             `Room scheduled to return to the site — ${formatRelistCountdown(updated.go_live_at)}.`
@@ -602,7 +602,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
           {isLive ? (
             <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => updateStatus(room, 'occupied')} className="border-gray-200 text-gray-700">
               {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <EyeOff className="mr-1 h-3.5 w-3.5" />}
-              Mark occupied
+              Mark unavailable
             </Button>
           ) : isScheduled ? (
             <Button
@@ -625,11 +625,11 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
               title={
                 isPendingApproval
                   ? 'Set this now; the room goes live immediately after admin approval.'
-                  : 'Approved rooms return to the site 90–120 minutes after being marked vacant.'
+                  : 'Approved rooms return to the site 90–120 minutes after being marked available.'
               }
             >
               {isUpdating ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="mr-1 h-3.5 w-3.5" />}
-              Mark vacant
+              Mark available
             </Button>
           )}
 
@@ -858,14 +858,14 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
           {(isSourcer
             ? [
                 { label: 'Sourced rooms', value: counts.totalRooms, icon: Users },
-                { label: 'Unoccupied', value: counts.live, icon: Eye },
-                { label: 'Occupied / hidden', value: counts.occupied, icon: EyeOff },
+                { label: 'Available', value: counts.live, icon: Eye },
+                { label: 'Unavailable / hidden', value: counts.occupied, icon: EyeOff },
                 { label: 'Pending', value: counts.pending, icon: Clock3 },
               ]
             : [
                 { label: 'Properties', value: counts.properties, icon: Building2 },
                 { label: 'Rooms in properties', value: counts.totalRooms, icon: Home },
-                { label: 'Unoccupied', value: counts.live, icon: Eye },
+                { label: 'Available', value: counts.live, icon: Eye },
                 { label: 'Pending', value: counts.pending, icon: Clock3 },
               ]
           ).map((stat) => (
@@ -937,7 +937,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                 <h2 className="text-lg font-semibold text-gray-900">Rental properties</h2>
                 <p className="text-xs text-gray-500 sm:text-sm">
                   Open a property to see its rooms, occupancy and share link. A property is only
-                  live while it has at least one approved, unoccupied room.
+                  live while it has at least one approved, available room.
                 </p>
               </div>
               <Button
@@ -1020,7 +1020,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                         <div>
                           <p className="text-lg font-bold leading-none text-gray-900">{stats.occupied}</p>
                           <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-                            Occupied
+                            Unavailable
                           </p>
                         </div>
                         <div>
@@ -1156,7 +1156,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
               <div>
                 <h2 className="font-semibold text-gray-900">Sourced rooms</h2>
                 <p className="text-xs text-gray-500">
-                  Rooms you listed for landlords. Mark one occupied when it is rented so it hides
+                  Rooms you listed for landlords. Mark one unavailable when it is rented so it hides
                   from renters.
                 </p>
               </div>
@@ -1258,8 +1258,8 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                   </p>
                 ) : selectedPropertyStats.live === 0 ? (
                   <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
-                    Property not live — no approved, unoccupied room right now. It goes live
-                    automatically as soon as an approved room is vacant.
+                    Property not live — no approved, available room right now. It goes live
+                    automatically as soon as an approved room is available.
                   </p>
                 ) : null}
 
@@ -1271,7 +1271,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                   {[
                     { label: 'Total rooms', value: selectedPropertyStats.total },
                     { label: 'Live rooms', value: selectedPropertyStats.live },
-                    { label: 'Occupied', value: selectedPropertyStats.occupied },
+                    { label: 'Unavailable', value: selectedPropertyStats.occupied },
                     { label: 'Pending approval', value: selectedPropertyStats.pendingApproval },
                   ].map((stat) => (
                     <div key={stat.label} className="rounded-lg bg-gray-50 p-2 text-center">
@@ -1323,7 +1323,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
                   ) : selectedPropertyStats.live === 0 ? (
                     <p className="mt-1 text-[11px] text-slate-600">
                       This property is not live yet. Renters opening the link see “Property not live”
-                      until an approved room is vacant.
+                      until an approved room is available.
                     </p>
                   ) : null}
                 </div>

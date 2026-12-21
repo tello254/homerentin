@@ -144,8 +144,8 @@ const ManagerPage = () => {
           : 'Property manager | HomeRentin',
     description:
       displayName && role === 'owner'
-        ? `Browse all verified rental properties managed by ${displayName} on HomeRentin. Compare vacant rooms, prices and shared facilities in Kisii.`
-        : 'View verified rental properties and vacant rooms on HomeRentin.',
+        ? `Browse all verified rental properties managed by ${displayName} on HomeRentin. Compare available rooms, prices and shared facilities in Kisii.`
+        : 'View verified rental properties and available rooms on HomeRentin.',
     path: `/manager/${encodeURIComponent(username)}`,
     image: portfolio[0]?.coverImage || undefined,
   });
@@ -228,7 +228,7 @@ const ManagerPage = () => {
                     {portfolio.length} propert{portfolio.length === 1 ? 'y' : 'ies'}
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
-                    {totalVacant} vacant room{totalVacant === 1 ? '' : 's'}
+                    {totalVacant} available room{totalVacant === 1 ? '' : 's'}
                   </span>
                 </div>
                 <button
@@ -246,9 +246,9 @@ const ManagerPage = () => {
               </h1>
               <p className="mt-2 max-w-2xl text-sm text-white/85 sm:text-base">
                 Compare every verified property in one place, then open the one you like to see its
-                vacant rooms, shared facilities and house rules.
+                available rooms, shared facilities and house rules.
                 {lowestOverall > 0
-                  ? ` Vacant rooms from KES ${money(lowestOverall)} per month.`
+                  ? ` Available rooms from KES ${money(lowestOverall)} per month.`
                   : ''}
               </p>
             </section>
@@ -291,7 +291,7 @@ const ManagerPage = () => {
                   </p>
                   <p className="mt-1 text-sm text-gray-500">
                     A property is shown here only when it is verified and has at least one
-                    unoccupied room. Check back soon.
+                    available room. Check back soon.
                   </p>
                   <Link
                     to="/"
@@ -323,7 +323,7 @@ const ManagerPage = () => {
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-base font-bold text-gray-900">{property.name}</h3>
                           <span className="shrink-0 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[10px] font-semibold text-green-700">
-                            {vacantRooms.length} vacant
+                            {vacantRooms.length} available
                           </span>
                         </div>
                         <p className="mt-1 flex items-center gap-1 text-xs text-gray-500">

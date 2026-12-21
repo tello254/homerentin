@@ -1,6 +1,6 @@
 # HomeRentin Progress
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-21_
 
 ## Latest shipped
 
@@ -12,14 +12,17 @@ _Last updated: 2026-12-20_
 - **Property Offline / Property not live status**
   - Live visibility unchanged: a room is live only when `verification = true && status = 'vacant'`; a property is live only when verified and it has at least one live room.
   - Shared `PropertyStatusBadge` shows `Pending` / `Offline` / `Live` (+ optional `Edits pending`). Public property page unavailable state explains `Property not live`.
-  - Manager and admin dashboards show offline notices, live/occupied/pending room stats, and scheduled re-list countdown/info.
-- **Property page dropdown filters with dynamic price bands**
-  - Replaced room-type chips and fixed price bands with Radix Select dropdowns for room type and price range.
+  - Manager and admin dashboards show offline notices, live/available/unavailable/pending room stats, and scheduled re-list countdown/info.
+- **Property page single Filters dropdown with dynamic price bands**
+  - Room type and price range live behind one `Filters` button with an active-filter count badge; opening it shows a compact panel with both selectors, reducing vertical space on the property page.
   - Room type options come from types present in the property; price bands are derived from the actual uploaded room prices, split into up to three contiguous inclusive bands (exact label for a single price).
+- **Available / Unavailable room wording**
+  - Visible room status wording now uses `Available` / `Unavailable` instead of Vacant / Unoccupied / Occupied across the property and room pages, room cards and modals, room edit form, manager and admin dashboards, and portfolio pages.
+  - Internal database status values (`vacant` / `occupied`) are unchanged.
 - **Manager dashboard spacious property cards**
-  - Main layout widened to `max-w-5xl`; properties render as responsive two-column cover-image cards with live/occupied/pending stats and clear `Share property`, `Copy link`, and `Manage property` buttons.
+  - Main layout widened to `max-w-5xl`; properties render as responsive two-column cover-image cards with live/unavailable/pending stats and clear `Share property`, `Copy link`, and `Manage property` buttons.
   - Property details dialog shows status badge, share section, offline explanation, scheduled re-list info, and shared facilities.
-  - Room cards show Live / Pending / Re-list scheduled / Hidden badges, countdowns, `Cancel re-list`, `Mark occupied` / `Mark vacant`, with toasts matching the lifecycle rules.
+  - Room cards show Live / Pending / Re-list scheduled / Hidden badges, countdowns, `Cancel re-list`, `Mark unavailable` / `Mark available`, with toasts matching the lifecycle rules.
   - Manager room edits go through `manager_update_room` and omit unchanged status; lifecycle hints explain immediate takedown and delayed re-list.
 - **Previous release: locked account niches (DB-enforced)**
   - Added `users.manager_role` (`sourcer` | `owner`) with a CHECK constraint, one-time backfill, `BEFORE UPDATE` lock trigger, and `set_manager_role` RPC.
@@ -66,7 +69,7 @@ _Last updated: 2026-12-20_
 - Pure helper tests (`roomFilters.ts`, `propertyStatus.ts`): all price-band, room-type, live/offline status, stats, countdown, and cover-image assertions passed.
 - Live RPC lifecycle test (`test_relists.mjs`): all assertions passed with temp rows cleaned up — immediate approved takedown, 90–120 min relist schedule, repeat-tap schedule stability, cancel relist, due promotion, unverified → admin approval goes live immediately, manager field edit and title-only edit preserve schedule, saving vacant while scheduled keeps schedule, admin direct vacate/status changes clear schedule, non-status direct edit preserves schedule, public visibility filtering, invalid status rejection, unverified scheduled rows skipped by promotion.
 - `npm run build`: passed; SEO generator found 11 verified rooms and 2 verified properties with active rooms, and wrote 20 URLs.
-- Built bundle contains `Property not live`, `Share property`, `Copy link`, `Manage property`, `Cancel re-list`, `Re-list scheduled`, and `All prices`.
+- Built bundle contains the combined `Filters` dropdown, `Filter rooms`, `Only available rooms are shown`, `Available` / `Unavailable`, `Mark available` / `Mark unavailable`, and `Property not live — no available approved room`; old `Unoccupied` / `Occupied` / `Mark occupied` / `Mark vacant` wording is absent from production assets.
 - ESLint on touched files: no new issues; 9 pre-existing `no-explicit-any` errors remain in `RoomEditModal.tsx` and `supabase.ts`.
 - Previous release live RPC verification (temporary accounts cleaned up afterward; 7 groups passed):
   - owner role idempotent; owner→sourcer, invalid role, and missing user rejected;

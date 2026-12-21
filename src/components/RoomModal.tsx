@@ -36,6 +36,12 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
     );
   };
 
+  const getStatusLabel = (status: string) => {
+    if (status === 'vacant') return 'Available';
+    if (status === 'occupied') return 'Unavailable';
+    return status.charAt(0).toUpperCase() + status.slice(1);
+  };
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'vacant':
@@ -210,7 +216,7 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
               </Badge>
             )}
             <Badge className={`text-xs px-2 py-1 ${getStatusColor(room.status)}`}>
-              {room.status.charAt(0).toUpperCase() + room.status.slice(1)}
+              {getStatusLabel(room.status)}
             </Badge>
           </div>
           <div className="absolute top-3 right-3">

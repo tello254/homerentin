@@ -342,12 +342,12 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
     if (!userMode) return null;
 
     if (isCreateMode) {
-      return 'New rooms are reviewed by an admin. Once approved, a vacant room goes live immediately.';
+      return 'New rooms are reviewed by an admin. Once approved, an available room goes live immediately.';
     }
     if (!room) return null;
 
     if (!room.verification) {
-      return 'This room is awaiting admin approval. Once approved, a vacant room goes live immediately.';
+      return 'This room is awaiting admin approval. Once approved, an available room goes live immediately.';
     }
 
     if (form.status === room.status) {
@@ -355,15 +355,15 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
         return `Scheduled to return to the site — ${formatRelistCountdown(room.go_live_at)}. Editing other details keeps this time.`;
       }
       return form.status === 'vacant'
-        ? 'This room is live. Changing it to occupied, pending or maintenance hides it immediately.'
-        : 'Taking this room off the site is immediate. Marking it vacant later starts a 90–120 minute re-list wait.';
+        ? 'This room is live. Changing it to unavailable, pending or maintenance hides it immediately.'
+        : 'Taking this room off the site is immediate. Marking it available later starts a 90–120 minute re-list wait.';
     }
 
     if (form.status === 'vacant') {
       if (room.go_live_at) {
         return `This room is already scheduled to return — ${formatRelistCountdown(room.go_live_at)}. Saving keeps that time.`;
       }
-      return 'Approved rooms return to the site 90–120 minutes after you mark them vacant. Until then, the room stays hidden.';
+      return 'Approved rooms return to the site 90–120 minutes after you mark them available. Until then, the room stays hidden.';
     }
 
     return 'Taking an approved room off the site happens immediately.';
@@ -465,8 +465,8 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
                 className="w-full border rounded px-2 py-1"
                 aria-label="Room status"
               >
-                <option value="vacant">Vacant</option>
-                <option value="occupied">Occupied</option>
+                <option value="vacant">Available</option>
+                <option value="occupied">Unavailable</option>
                 <option value="pending">Pending</option>
                 <option value="maintenance">Maintenance</option>
               </select>
