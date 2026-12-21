@@ -90,14 +90,6 @@ const DASHBOARD_PAGE_DETAILS: Record<
     icon: DoorOpen,
     color: 'text-green-600',
   },
-  apartments: {
-    label: 'Apartments',
-    description: 'Rooms with room type Apartment, including rooms inside properties.',
-    emptyTitle: 'No apartments',
-    emptyDescription: 'No rooms have room type Apartment.',
-    icon: Building,
-    color: 'text-rose-600',
-  },
   verified: {
     label: 'Verified',
     description:
@@ -124,6 +116,14 @@ const DASHBOARD_PAGE_DETAILS: Record<
     emptyDescription: 'Property pages created by owners will appear here.',
     icon: Building2,
     color: 'text-indigo-600',
+  },
+  apartments: {
+    label: 'Apartments',
+    description: 'Rooms with room type Apartment, including rooms inside properties.',
+    emptyTitle: 'No apartments',
+    emptyDescription: 'No rooms have room type Apartment.',
+    icon: Building,
+    color: 'text-rose-600',
   },
   single: {
     label: 'Single rooms',
@@ -573,6 +573,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
 
   const activePageIndex = DASHBOARD_PAGES.findIndex((page) => page.key === activePage);
   const activePageConfig = DASHBOARD_PAGES[activePageIndex] ?? DASHBOARD_PAGES[0];
+  const ActivePageIcon = activePageConfig.icon;
   const previousPage = activePageIndex > 0 ? DASHBOARD_PAGES[activePageIndex - 1] : null;
   const nextPage =
     activePageIndex >= 0 && activePageIndex < DASHBOARD_PAGES.length - 1
@@ -684,12 +685,13 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
           onTouchEnd={handleTouchEnd}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 rounded-full bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700">
-                Page {activePageIndex + 1} of {DASHBOARD_PAGES.length}
-              </span>
-              <span className="truncate text-sm font-semibold text-gray-900">
+            <div className="inline-flex min-w-0 items-center gap-2 rounded-lg bg-blue-600 px-3 py-1.5 text-white shadow-sm">
+              <ActivePageIcon className="h-4 w-4 shrink-0" />
+              <span className="truncate text-sm font-semibold">
                 {activePageConfig.label}
+              </span>
+              <span className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold">
+                Page {activePageIndex + 1} of {DASHBOARD_PAGES.length}
               </span>
             </div>
             <div className="flex items-center gap-2">

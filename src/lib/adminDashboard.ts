@@ -3,10 +3,10 @@
 export const ADMIN_DASHBOARD_PAGE_ORDER = [
   'total',
   'available',
-  'apartments',
   'verified',
   'unverified',
   'properties',
+  'apartments',
   'single',
   'bedsitter',
 ] as const;
