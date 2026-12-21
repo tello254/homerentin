@@ -488,11 +488,16 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
   };
 
   const handlePropertySaved = async () => {
+    const wasApproved = Boolean(editingProperty?.verification);
     setPropertyFormOpen(false);
     setEditingProperty(null);
     setSelectedProperty(null);
     await fetchData();
-    toast.success('Property saved. An admin will review property pages before they go live.');
+    toast.success(
+      wasApproved
+        ? 'Edits saved for admin review. Your live property page stays on the approved version until each part is accepted.'
+        : 'Property submitted. An admin will review the property page before it goes live.'
+    );
   };
 
   const handleRoomSaved = async (message: string) => {
