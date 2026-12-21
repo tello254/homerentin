@@ -18,7 +18,8 @@ interface RoomEditModalProps {
   onClose: () => void;
   onSave: (roomData: any) => void;
   isCreateMode?: boolean;
-  hideVerifiedToggle?: boolean;
+  /** Hides admin-only controls (approval + premium Verified badge) and export. */
+  hideAdminToggles?: boolean;
   loading?: boolean;
   success?: boolean;
   userMode?: boolean;
@@ -37,6 +38,7 @@ const defaultRoom: RoomForm = {
   time_from_campus: '',
   distance_from_campus: '',
   verification: false,
+  is_verified: false,
   status: 'vacant',
   room_type: 'bedsitter',
   location: '',
@@ -59,7 +61,7 @@ const defaultRoom: RoomForm = {
   listing_source: 'independent',
 };
 
-const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifiedToggle, userMode, userPhone, propertyId, listingSource }: RoomEditModalProps) => {
+const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideAdminToggles, userMode, userPhone, propertyId, listingSource }: RoomEditModalProps) => {
   const [form, setForm] = useState<RoomForm>({ ...defaultRoom, user_phone: userPhone || '' });
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
@@ -267,7 +269,8 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
         deposit: Number(form.deposit) || 0,
         time_from_campus: form.time_from_campus || '',
         distance_from_campus: form.distance_from_campus || '',
-        verification: Boolean(form.verification),
+        verification: userMode ? false : Boolean(form.verification),
+        is_verified: userMode ? false : Boolean(form.is_verified),
         status: form.status || 'vacant',
         room_type: form.room_type || 'bedsitter',
         location: form.location || '',
@@ -518,8 +521,17 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
 
           {/* Boolean fields */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {!hideVerifiedToggle && (
-            <div><Label>Verified</Label><Switch checked={!!form.verification} onCheckedChange={v => handleChange('verification', v)} /></div>
+            {!hideAdminToggles && (
+            <>
+            <div>
+              <Label>Approved (public)</Label>
+              <Switch checked={!!form.verification} onCheckedChange={v => handleChange('verification', v)} />
+            </div>
+            <div>
+              <Label>Verified badge</Label>
+              <Switch checked={!!form.is_verified} onCheckedChange={v => handleChange('is_verified', v)} />
+            </div>
+            </>
             )}
             <div><Label>WiFi</Label><Switch checked={!!form.wifi} onCheckedChange={v => handleChange('wifi', v)} /></div>
             <div><Label>Water</Label><Switch checked={!!form.interior_water_supply} onCheckedChange={v => handleChange('interior_water_supply', v)} /></div>
@@ -527,6 +539,12 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
             <div><Label>Sink</Label><Switch checked={!!form.sink} onCheckedChange={v => handleChange('sink', v)} /></div>
             <div><Label>Toilet</Label><Switch checked={!!form.working_toilet} onCheckedChange={v => handleChange('working_toilet', v)} /></div>
             <div><Label>Flashable Toilets</Label><Switch checked={!!form.flashable_toilets} onCheckedChange={v => handleChange('flashable_toilets', v)} /></div>
+            {!hideAdminToggles && (
+              <p className="col-span-2 md:col-span-4 text-[11px] leading-snug text-gray-500">
+                Approval publishes the room when it is available and does not add the Verified badge.
+                The Verified badge is a separate premium badge controlled manually per room.
+              </p>
+            )}
           </div>
 
           {/* Image management */}
@@ -627,7 +645,7 @@ const RoomEditModal = ({ room, isOpen, onClose, onSave, isCreateMode, hideVerifi
                 <Button type="button" onClick={handleOpenCamera} className="mb-2 flex items-center justify-center" disabled={uploading} title="Take Photo">
                   <Camera className="w-6 h-6" />
                 </Button>
-                {!hideVerifiedToggle && (
+                {!hideAdminToggles && (
                   <Button type="button" onClick={handleExportClick} className="mb-2 flex items-center justify-center" variant={exportMode ? 'destructive' : 'outline'} title="Export Images">
                     <Share2 className="w-6 h-6" />
                   </Button>

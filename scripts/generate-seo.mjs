@@ -1,5 +1,5 @@
 // Generates dist/sitemap.xml, dist/robots.txt, and one HTML shell per
-// verified room so each listing has its own title, description, and URL.
+// approved, vacant room so each listing has its own title, description, and URL.
 // Base URL comes from Netlify's URL env var (set automatically on deploy),
 // falling back to the production site. Update DEFAULT_BASE_URL when you
 // add a custom domain.
@@ -37,7 +37,7 @@ function safeSlug(slug) {
 
 async function fetchVerifiedRooms() {
   const query = new URLSearchParams({
-    select: 'room_id,title,price,location,room_type,status,additional_info,images,updated_at,verification,property_id',
+    select: 'room_id,title,price,location,room_type,status,additional_info,images,updated_at,verification,is_verified,property_id',
     verification: 'eq.true',
     // Only vacant rooms are publicly listed; occupied/maintenance rooms are hidden.
     status: 'eq.vacant',
@@ -59,7 +59,7 @@ async function fetchVerifiedRooms() {
 let rooms = [];
 try {
   rooms = await fetchVerifiedRooms();
-  console.log(`✓ Loaded ${rooms.length} verified rooms for the sitemap`);
+  console.log(`✓ Loaded ${rooms.length} approved live rooms for the sitemap`);
 } catch (error) {
   console.warn(`! Could not load rooms for the sitemap: ${error.message}`);
 }
@@ -84,14 +84,14 @@ async function fetchVerifiedProperties() {
 let properties = [];
 try {
   properties = await fetchVerifiedProperties();
-  // A property page is only public while it has at least one verified vacant
+  // A property page is only public while it has at least one approved vacant
   // room, matching the runtime rule in PropertyPage.
   const propertiesWithRooms = new Set(
     rooms.map((room) => room.property_id).filter(Boolean)
   );
   properties = properties.filter((property) => propertiesWithRooms.has(property.id));
   console.log(
-    `✓ Loaded ${properties.length} verified properties with active rooms for the sitemap`
+    `✓ Loaded ${properties.length} approved properties with active rooms for the sitemap`
   );
 } catch (error) {
   console.warn(`! Could not load properties for the sitemap: ${error.message}`);
@@ -293,66 +293,66 @@ if (existsSync(shellPath)) {
     {
       slug: 'houses-for-rent-in-kisii',
       h1: 'Houses for Rent in Kisii',
-      title: 'Houses for Rent in Kisii — Verified Rentals from KES 4,000 | HomeRentin',
+      title: 'Houses for Rent in Kisii — Rooms from KES 4,000 | HomeRentin',
       description:
-        'Browse verified rental houses in Kisii, Kenya. Bedsitters and single rooms near campus from KES 4,000 per month. View photos, compare prices and contact landlords instantly.',
+        'Browse rental houses in Kisii, Kenya. Bedsitters and single rooms near campus from KES 4,000 per month. View photos, compare prices and contact landlords instantly.',
       intro:
-        'Every rental house on this page is verified by the HomeRentin team before it goes live — real photos, real prices, real landlords. New rooms are added continuously.',
+        'Every rental house on this page is checked by the HomeRentin team before it goes live — real photos, real prices, real landlords. New rooms are added continuously.',
       roomTypes: [],
       titleKeywords: [],
     },
     {
       slug: 'bedsitters-for-rent-in-kisii',
       h1: 'Bedsitters for Rent in Kisii',
-      title: 'Bedsitters for Rent in Kisii — Verified Listings from KES 4,300 | HomeRentin',
+      title: 'Bedsitters for Rent in Kisii — Listings from KES 4,300 | HomeRentin',
       description:
-        'Find verified bedsitters for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly. Rooms near campus from KES 4,300 per month.',
+        'Find bedsitters for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly. Rooms near campus from KES 4,300 per month.',
       intro:
-        'Looking for a bedsitter in Kisii? These verified bedsitters are near campus and priced for students. Every listing shows the real monthly rent — no hidden broker fees.',
+        'Looking for a bedsitter in Kisii? These bedsitters are near campus and priced for students. Every listing shows the real monthly rent — no hidden broker fees.',
       roomTypes: ['bedsitter'],
       titleKeywords: [],
     },
     {
       slug: 'single-rooms-for-rent-in-kisii',
       h1: 'Single Rooms for Rent in Kisii',
-      title: 'Single Rooms for Rent in Kisii — Verified Listings from KES 4,000 | HomeRentin',
+      title: 'Single Rooms for Rent in Kisii — Listings from KES 4,000 | HomeRentin',
       description:
-        'Find verified single rooms for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly. Rooms near campus from KES 4,000 per month.',
+        'Find single rooms for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly. Rooms near campus from KES 4,000 per month.',
       intro:
-        'These verified single rooms in Kisii sit close to campus and are priced for students. Every listing shows the real monthly rent — no hidden broker fees.',
+        'These single rooms in Kisii sit close to campus and are priced for students. Every listing shows the real monthly rent — no hidden broker fees.',
       roomTypes: ['single'],
       titleKeywords: [],
     },
     {
       slug: 'apartments-for-rent-in-kisii',
       h1: 'Apartments for Rent in Kisii',
-      title: 'Apartments for Rent in Kisii — Verified Listings | HomeRentin',
+      title: 'Apartments for Rent in Kisii — Listings | HomeRentin',
       description:
-        'Find verified apartments for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
+        'Find apartments for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
       intro:
-        'Verified apartments for rent in Kisii, listed by real landlords. Every listing is checked by the HomeRentin team before it appears here.',
+        'Apartments for rent in Kisii, listed by real landlords and checked by the HomeRentin team before they appear here.',
       roomTypes: ['apartment'],
       titleKeywords: [],
     },
     {
       slug: 'one-bedroom-houses-in-kisii',
       h1: 'One-Bedroom Houses for Rent in Kisii',
-      title: 'One-Bedroom Houses for Rent in Kisii — Verified Listings | HomeRentin',
+      title: 'One-Bedroom Houses for Rent in Kisii — Listings | HomeRentin',
       description:
-        'Find verified one-bedroom houses for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
+        'Find one-bedroom houses for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
       intro:
-        'Verified one-bedroom houses for rent in Kisii. Every listing is checked by the HomeRentin team before it appears here.',
+        'One-bedroom houses for rent in Kisii, checked by the HomeRentin team before they appear here.',
       roomTypes: [],
       titleKeywords: ['one bedroom', '1 bedroom'],
     },
     {
       slug: 'two-bedroom-houses-in-kisii',
       h1: 'Two-Bedroom Houses for Rent in Kisii',
-      title: 'Two-Bedroom Houses for Rent in Kisii — Verified Listings | HomeRentin',
+      title: 'Two-Bedroom Houses for Rent in Kisii — Listings | HomeRentin',
       description:
-        'Find verified two-bedroom houses for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
+        'Find two-bedroom houses for rent in Kisii, Kenya. Compare prices, view real photos and contact landlords directly on HomeRentin.',
       intro:
-        'Verified two-bedroom houses for rent in Kisii. Every listing is checked by the HomeRentin team before it appears here.',
+        'Two-bedroom houses for rent in Kisii, checked by the HomeRentin team before they appear here.',
       roomTypes: [],
       titleKeywords: ['two bedroom', '2 bedroom'],
     },
@@ -452,7 +452,7 @@ if (existsSync(shellPath)) {
       `<div id="root">
       <main id="seo-splash">
         <h1>HomeRentin — Find Rooms and Rentals Near Campus in Kisii</h1>
-        <p>Verified bedsitters, singles and apartments near campus in Kisii, Kenya. Compare prices, view photos and contact landlords instantly.</p>
+        <p>Bedsitters, singles and apartments near campus in Kisii, Kenya. Compare prices, view photos and contact landlords instantly.</p>
         <ul>
 ${listingLinks}
         </ul>

@@ -1,6 +1,6 @@
 // Pure helpers for the granular property-edit review flow.
 //
-// Live property fields always stay public as-is. Verified property edits are
+// Live property fields always stay public as-is. Approved property edits are
 // staged in three independent parts:
 //   * details_pending       sparse object containing only changed live fields
 //   * rules_pending         proposed rules text (null/undefined when none)

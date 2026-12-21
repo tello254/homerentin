@@ -19,7 +19,7 @@ const LandingPage = ({ slug: slugProp }: { slug?: string }) => {
 
   usePageMeta({
     title: def?.title || 'HomeRentin',
-    description: def?.description || 'Find verified rooms and rentals near campus in Kisii, Kenya.',
+    description: def?.description || 'Find rooms and rentals near campus in Kisii, Kenya.',
     path: `/${slug}`,
   });
 
@@ -72,7 +72,7 @@ const LandingPage = ({ slug: slugProp }: { slug?: string }) => {
         ) : (
           <>
             <p className="mt-4 text-sm font-medium text-gray-500">
-              {rooms.length} verified {rooms.length === 1 ? 'listing' : 'listings'} available now
+              {rooms.length} available {rooms.length === 1 ? 'listing' : 'listings'} now
             </p>
             <RoomListJsonLd rooms={rooms} />
             <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -93,7 +93,12 @@ const LandingPage = ({ slug: slugProp }: { slug?: string }) => {
                   <div className="p-4">
                     <div className="flex items-start justify-between gap-2">
                       <h2 className="font-semibold text-gray-900 line-clamp-2">{room.title}</h2>
-                      {room.verification && <BadgeCheck className="w-5 h-5 text-kisu-green shrink-0" />}
+                      {room.is_verified && (
+                        <BadgeCheck
+                          className="w-5 h-5 text-kisu-green shrink-0"
+                          aria-label="Verified listing"
+                        />
+                      )}
                     </div>
                     <p className="mt-1 text-lg font-bold text-kisu-green">
                       KES {room.price.toLocaleString()}<span className="text-xs font-normal text-gray-500">/month</span>
@@ -128,7 +133,7 @@ const LandingPage = ({ slug: slugProp }: { slug?: string }) => {
       </main>
 
       <footer className="bg-white border-t border-gray-200 py-4 text-center text-sm text-gray-500">
-        © {new Date().getFullYear()} HomeRentin — verified rooms near campus in Kisii
+        © {new Date().getFullYear()} HomeRentin — rentals near campus in Kisii
       </footer>
     </div>
   );

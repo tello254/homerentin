@@ -17,7 +17,10 @@ export type AdminRoomPage = Exclude<AdminDashboardPage, 'properties'>;
 export interface DashboardRoomLike {
   room_type?: string | null;
   status?: string | null;
+  /** Admin approval/publication gate. */
   verification?: boolean | null;
+  /** Manually controlled premium Verified badge. */
+  is_verified?: boolean | null;
 }
 
 /** Whether a room belongs on a room-metric page (property rooms included). */
@@ -33,9 +36,9 @@ export function roomMatchesDashboardPage(
     case 'apartments':
       return room.room_type === 'apartment';
     case 'verified':
-      return Boolean(room.verification);
+      return Boolean(room.is_verified);
     case 'unverified':
-      return !room.verification;
+      return !room.is_verified;
     case 'single':
       return room.room_type === 'single';
     case 'bedsitter':

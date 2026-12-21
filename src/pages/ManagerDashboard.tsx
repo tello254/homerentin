@@ -902,7 +902,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
               <div className="min-w-0 flex-1">
                 <h2 className="font-semibold text-gray-900">Your property manager page</h2>
                 <p className="text-xs text-gray-500">
-                  Share one link where renters can see all your verified properties and choose one.
+                  Share one link where renters can see all your properties and available rooms.
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <Input
@@ -1494,7 +1494,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
           onClose={() => setStandaloneRoomOpen(false)}
           onSave={() => handleRoomSaved('Room submitted for review.')}
           isCreateMode
-          hideVerifiedToggle
+          hideAdminToggles
           userMode
           userPhone={userPhone}
           listingSource={isSourcer ? 'hustler' : 'landlord'}
@@ -1512,7 +1512,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
             fetchData();
             toast.success('Room updated.');
           }}
-          hideVerifiedToggle
+          hideAdminToggles
           userMode
           userPhone={userPhone}
         />
@@ -1526,7 +1526,7 @@ const ManagerDashboard = ({ userPhone, username = '', userId = '' }: ManagerDash
           onClose={() => setPropertyRoomFormId(null)}
           onSave={() => handleRoomSaved('Room added to the property and submitted for review.')}
           isCreateMode
-          hideVerifiedToggle
+          hideAdminToggles
           userMode
           userPhone={userPhone}
           propertyId={propertyRoomFormId}

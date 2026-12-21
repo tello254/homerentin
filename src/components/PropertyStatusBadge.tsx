@@ -5,7 +5,7 @@ import type { Property } from '@/lib/supabase';
 interface PropertyStatusBadgeProps {
   property: Pick<Property, 'verification' | 'pending_review'>;
   rooms: RoomAvailability[];
-  /** Also show an "Edits pending" badge when verified edits await review. */
+  /** Also show an "Edits pending" badge when approved-property edits await review. */
   showPendingEdits?: boolean;
   size?: 'sm' | 'md';
   className?: string;
@@ -17,7 +17,7 @@ const badgeBase =
 /**
  * Primary property status is always one of:
  *   Pending  — property page itself is not approved yet
- *   Offline  — approved, but has no live (verified + vacant) room
+ *   Offline  — approved, but has no live (approved + vacant) room
  *   Live     — approved and has at least one live room
  * An approved property with edits awaiting review can additionally show
  * "Edits pending" without ever hiding the Offline status.

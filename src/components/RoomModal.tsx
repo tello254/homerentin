@@ -209,7 +209,7 @@ const RoomModal = ({ room, isOpen, onClose, isAuthenticated = false }: RoomModal
           
           {/* Badges */}
           <div className="absolute top-3 left-3 flex gap-2">
-            {room.verification && (
+            {room.is_verified && (
               <Badge variant="secondary" className="bg-blue-100/80 text-blue-600 text-xs px-2 py-1 border border-blue-200">
                 <Star className="w-3 h-3 mr-1" />
                 Verified

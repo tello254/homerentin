@@ -100,17 +100,19 @@ const DASHBOARD_PAGE_DETAILS: Record<
   },
   verified: {
     label: 'Verified',
-    description: 'Rooms approved by admin. Verified rooms can still be marked unavailable.',
+    description:
+      'Rooms manually marked with the premium Verified badge. Approval does not set this badge.',
     emptyTitle: 'No verified rooms',
-    emptyDescription: 'Approve a room to see it here.',
+    emptyDescription: 'Tick Verified on a room card to add the premium badge.',
     icon: BadgeCheck,
     color: 'text-emerald-600',
   },
   unverified: {
     label: 'Unverified',
-    description: 'Rooms waiting for admin approval, including rooms inside properties.',
+    description:
+      'Rooms without the premium Verified badge, including rooms inside properties.',
     emptyTitle: 'No unverified rooms',
-    emptyDescription: 'Every room has been approved.',
+    emptyDescription: 'Every room has the Verified badge.',
     icon: Clock,
     color: 'text-amber-600',
   },
@@ -247,6 +249,7 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
   const [isCreateMode, setIsCreateMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activePage, setActivePage] = useState<AdminDashboardPage>('total');
+  const [verifiedUpdatingIds, setVerifiedUpdatingIds] = useState<Set<string>>(new Set());
   const pagePanelRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragActiveRef = useRef(false);
@@ -455,17 +458,47 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
     try {
       // Admin approval is immediate: a vacant room goes live right away, while
       // an unapproved room set to occupied/pending waits until it is vacant.
+      // Approval only sets the publication gate; the premium Verified badge
+      // (is_verified) is always controlled manually per room.
       const { error } = await roomsApi.updateRoom(room.id, { verification: true });
       if (error) throw error;
       await fetchRooms();
       alert(
         room.status === 'vacant'
-          ? 'Room approved and live now!'
-          : 'Room approved. It will go live as soon as it is marked available.'
+          ? 'Room approved and live now! The Verified badge stays under manual control.'
+          : 'Room approved. It will go live as soon as it is marked available. The Verified badge stays under manual control.'
       );
     } catch (err) {
       console.error('Failed to approve room:', err);
       alert('Failed to approve room.');
+    }
+  };
+
+  const handleToggleRoomVerified = async (room: Room, checked: boolean) => {
+    if (verifiedUpdatingIds.has(room.id)) return;
+    setVerifiedUpdatingIds((prev) => new Set(prev).add(room.id));
+    setRooms((prev) =>
+      prev.map((item) =>
+        item.id === room.id ? { ...item, is_verified: checked } : item
+      )
+    );
+    try {
+      const { error } = await roomsApi.updateRoom(room.id, { is_verified: checked });
+      if (error) throw error;
+    } catch (err) {
+      console.error('Failed to update verified badge:', err);
+      setRooms((prev) =>
+        prev.map((item) =>
+          item.id === room.id ? { ...item, is_verified: !checked } : item
+        )
+      );
+      alert('Failed to update the Verified badge.');
+    } finally {
+      setVerifiedUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(room.id);
+        return next;
+      });
     }
   };
 
@@ -871,13 +904,13 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                                                   {room.room_id || '—'}
                                                 </span>
                                               </div>
-                                              <div className="flex items-center gap-2">
+                                              <div className="flex flex-wrap items-center gap-2">
                                                 {room.verification ? (
                                                   <Badge
                                                     variant="secondary"
                                                     className="bg-blue-500 text-xs text-white"
                                                   >
-                                                    Verified
+                                                    Approved
                                                   </Badge>
                                                 ) : (
                                                   <Badge className="bg-amber-100 text-xs text-amber-800">
@@ -901,6 +934,35 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
                                                   </Badge>
                                                 )}
                                               </div>
+
+                                              <label
+                                                className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2"
+                                                title="Manually add or remove the premium Verified badge. This does not change approval or public visibility."
+                                                onClick={(e) => e.stopPropagation()}
+                                                onMouseDown={(e) => e.stopPropagation()}
+                                                onTouchStart={(e) => e.stopPropagation()}
+                                              >
+                                                <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
+                                                  <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                                                  Verified
+                                                  <span className="font-normal text-emerald-700/80">
+                                                    (premium badge)
+                                                  </span>
+                                                </span>
+                                                <input
+                                                  type="checkbox"
+                                                  checked={Boolean(room.is_verified)}
+                                                  onChange={(e) =>
+                                                    void handleToggleRoomVerified(
+                                                      room,
+                                                      e.target.checked
+                                                    )
+                                                  }
+                                                  disabled={verifiedUpdatingIds.has(room.id)}
+                                                  aria-label={`Verified badge for ${room.title}`}
+                                                  className="h-5 w-5 shrink-0 cursor-pointer accent-emerald-600 disabled:cursor-wait"
+                                                />
+                                              </label>
 
                                               <div
                                                 className="flex gap-2 pt-2"
@@ -1155,6 +1217,8 @@ const AdminDashboard = ({ onLogout, onViewModeChange }: AdminDashboardProps) => 
         onPropertyChange={handlePropertyChange}
         onApproveInitial={handleApproveProperty}
         onApproveRoom={handleApproveRoom}
+        onToggleRoomVerified={handleToggleRoomVerified}
+        verifiedUpdatingIds={verifiedUpdatingIds}
       />
 
       {/* Edit modal */}

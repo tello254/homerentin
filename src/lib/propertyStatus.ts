@@ -5,9 +5,11 @@
 //   * An approved room being taken off the site is hidden immediately.
 //   * An approved room returning as vacant keeps its non-vacant status until
 //     go_live_at (90-120 minutes later), then pg_cron promotes it to vacant.
-//   * An unapproved room can never be live until an admin verifies it; once
+//   * An unapproved room can never be live until an admin approves it; once
 //     approved while vacant it goes live immediately.
-//   * A property is live only when verified and it has at least one live room.
+//   * is_verified is a separate manual premium badge and never affects
+//     visibility or re-listing.
+//   * A property is live only when approved and it has at least one live room.
 
 import type { Property, Room } from './supabase';
 

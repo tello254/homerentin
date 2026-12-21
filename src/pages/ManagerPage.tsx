@@ -28,7 +28,7 @@ interface PortfolioProperty {
 
 /**
  * Public property manager portfolio: /manager/<username>
- * Lists only verified properties that still have at least one verified vacant
+ * Lists only approved properties that still have at least one approved vacant
  * room, matching the visibility rule used by the public property page.
  */
 const ManagerPage = () => {
@@ -144,8 +144,8 @@ const ManagerPage = () => {
           : 'Property manager | HomeRentin',
     description:
       displayName && role === 'owner'
-        ? `Browse all verified rental properties managed by ${displayName} on HomeRentin. Compare available rooms, prices and shared facilities in Kisii.`
-        : 'View verified rental properties and available rooms on HomeRentin.',
+        ? `Browse rental properties managed by ${displayName} on HomeRentin. Compare available rooms, prices and shared facilities in Kisii.`
+        : 'View rental properties and available rooms on HomeRentin.',
     path: `/manager/${encodeURIComponent(username)}`,
     image: portfolio[0]?.coverImage || undefined,
   });
@@ -245,7 +245,7 @@ const ManagerPage = () => {
                 Properties managed by {displayName}
               </h1>
               <p className="mt-2 max-w-2xl text-sm text-white/85 sm:text-base">
-                Compare every verified property in one place, then open the one you like to see its
+                Compare every property in one place, then open the one you like to see its
                 available rooms, shared facilities and house rules.
                 {lowestOverall > 0
                   ? ` Available rooms from KES ${money(lowestOverall)} per month.`
@@ -256,8 +256,8 @@ const ManagerPage = () => {
             <div className="mt-4 flex items-start gap-2 rounded-xl border border-green-100 bg-green-50 p-3 text-xs text-green-900">
               <Building2 className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                Every property and room here is verified by HomeRentin. HomeRentin arranges the
-                viewing, payment and move-in for each listing.
+                Every property and room here is checked by HomeRentin before going live.
+                HomeRentin arranges the viewing, payment and move-in for each listing.
               </p>
             </div>
 
@@ -290,7 +290,7 @@ const ManagerPage = () => {
                     No available properties right now
                   </p>
                   <p className="mt-1 text-sm text-gray-500">
-                    A property is shown here only when it is verified and has at least one
+                    A property is shown here only when it is approved and has at least one
                     available room. Check back soon.
                   </p>
                   <Link

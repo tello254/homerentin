@@ -155,7 +155,7 @@ const RoomCard = ({ room, onClick, onBookmark, onImageClick, isBookmarked, showB
           ))}
         </div>
         <div className="absolute top-2 left-2">
-          {room.verification && (
+          {room.is_verified && (
             <div className="flex items-center gap-1 text-blue-500 text-xs font-medium bg-blue-100/80 px-2 py-1 rounded-full">
               <Shield className="w-4 h-4" />
               Verified

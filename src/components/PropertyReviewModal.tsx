@@ -51,6 +51,8 @@ interface PropertyReviewModalProps {
   onPropertyChange: (property: Property) => void;
   onApproveInitial: (property: Property) => void | Promise<void>;
   onApproveRoom: (room: Room) => void | Promise<void>;
+  onToggleRoomVerified: (room: Room, checked: boolean) => void | Promise<void>;
+  verifiedUpdatingIds: Set<string>;
 }
 
 const roomStatusLabel = (status: string) => {
@@ -83,6 +85,8 @@ const PropertyReviewModal = ({
   onPropertyChange,
   onApproveInitial,
   onApproveRoom,
+  onToggleRoomVerified,
+  verifiedUpdatingIds,
 }: PropertyReviewModalProps) => {
   const [rulesDraft, setRulesDraft] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -197,7 +201,7 @@ const PropertyReviewModal = ({
                   : 'bg-amber-100 text-amber-800'
               }
             >
-              {room.verification ? 'Room verified' : 'Room pending approval'}
+              {room.verification ? 'Approved' : 'Pending approval'}
             </Badge>
             {relistState === 'scheduled' && (
               <Badge
@@ -212,15 +216,33 @@ const PropertyReviewModal = ({
             )}
           </div>
         </div>
-        {pending && (
-          <Button
-            size="sm"
-            className="h-7 shrink-0 bg-green-600 px-2 text-xs text-white hover:bg-green-700"
-            onClick={() => void onApproveRoom(room)}
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <label
+            className="flex cursor-pointer items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-900"
+            title="Manually add or remove the premium Verified badge. This does not change approval or public visibility."
           >
-            Approve room
-          </Button>
-        )}
+            <input
+              type="checkbox"
+              checked={Boolean(room.is_verified)}
+              disabled={verifiedUpdatingIds.has(room.id)}
+              onChange={(event) =>
+                void onToggleRoomVerified(room, event.target.checked)
+              }
+              aria-label={`Verified badge for ${room.title}`}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600 disabled:cursor-wait"
+            />
+            Verified
+          </label>
+          {pending && (
+            <Button
+              size="sm"
+              className="h-7 shrink-0 bg-green-600 px-2 text-xs text-white hover:bg-green-700"
+              onClick={() => void onApproveRoom(room)}
+            >
+              Approve room
+            </Button>
+          )}
+        </div>
       </div>
     );
   };

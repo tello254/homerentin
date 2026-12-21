@@ -74,6 +74,7 @@ export interface Property {
   shared_images: PropertyImage[]
   shared_images_pending?: PropertyImage[] | null
   details_pending?: PropertyDetailsPending | null
+  /** Admin approval / publication gate for the property page. */
   verification: boolean
   pending_review: boolean
   created_at: string
@@ -90,7 +91,10 @@ export interface Room {
   deposit?: number
   time_from_campus: string
   distance_from_campus: string
+  /** Admin approval / publication gate. Live when also status='vacant'. */
   verification: boolean
+  /** Manually controlled premium Verified badge. Independent of approval. */
+  is_verified: boolean
   status: 'vacant' | 'occupied' | 'pending' | 'maintenance'
   /** Set when an approved, hidden room is scheduled to return as vacant. */
   go_live_at?: string | null
@@ -274,7 +278,7 @@ export const roomsApi = {
 
   // Manager edit form: saves the room fields and applies the same delayed
   // re-list / immediate takedown rules to any status change. Manager requests
-  // cannot change verification, room_id, user_phone or position.
+  // cannot change verification, is_verified, room_id, user_phone or position.
   async managerUpdateRoom(id: string, changes: Partial<Room>) {
     const { data, error } = await supabase.rpc('manager_update_room', {
       p_room_id: id,

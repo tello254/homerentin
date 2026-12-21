@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { MapPin, Phone, MessageCircle, Building2, Share2 } from 'lucide-react';
+import { MapPin, Phone, MessageCircle, Building2, Share2, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { roomsApi, propertiesApi, type Room, type Property } from '@/lib/supabase';
 import { usePageMeta } from '@/components/Seo';
@@ -153,7 +153,7 @@ const RoomPage = () => {
         {missing && (
           <div>
             <h1 className="text-2xl font-bold text-gray-900 mb-2">Listing not found</h1>
-            <p className="text-gray-600 mb-4">This room is unavailable or has not been verified yet.</p>
+            <p className="text-gray-600 mb-4">This room is unavailable or has not been approved yet.</p>
             <Link to="/" className="text-kisu-green font-medium">Browse rooms in Kisii</Link>
           </div>
         )}
@@ -166,6 +166,12 @@ const RoomPage = () => {
               eager
             />
             <p className="text-sm text-gray-500 mb-1">ID {room.room_id}</p>
+            {room.is_verified && (
+              <span className="mb-2 mr-1 inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Verified
+              </span>
+            )}
             {room.listing_source === 'hustler' && (
               <span className="mb-2 inline-flex items-center rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-700">
                 Sourced listing · arranged by HomeRentin
